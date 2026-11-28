@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>İzKod</title>
+  <meta name="description" content="İzKod ile CSV dosyalarını kayıpsız sıkıştırın ve geri açın.">
+  <link rel="stylesheet" href="styles.css">
+  <script>
+    // Tema tercihini sayfa çizilmeden uygula (yanıp sönmeyi önler).
+    try {
+      const theme = localStorage.getItem("izkod-tema");
+      if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+    } catch {}
+  </script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-row">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">İz</span>
+        <div>
+          <p class="brand-name">İzKod</p>
+          <p class="brand-tagline">Kayıpsız CSV sıkıştırma</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span id="mode-badge" class="mode-badge" hidden title="Sunucu bağlı değil; sonuçlar tarayıcıdaki örnek katmandan gelir.">Örnek mod</span>
+        <button id="theme-toggle" class="icon-button" type="button" aria-label="Temayı değiştir">
+          <svg class="icon icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
+          <svg class="icon icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="tabs" role="tablist" aria-label="İşlem">
+      <button class="tab" role="tab" id="tab-compress" aria-controls="panel-compress" aria-selected="true">Sıkıştır</button>
+      <button class="tab" role="tab" id="tab-decompress" aria-controls="panel-decompress" aria-selected="false" tabindex="-1">Geri aç</button>
+    </div>
+
+    <!-- ───────────── SIKIŞTIR ───────────── -->
+    <section id="panel-compress" class="panel" role="tabpanel" aria-labelledby="tab-compress">
+      <div class="card">
+        <h2 class="step-title"><span class="step-number">1</span> CSV dosyası</h2>
+
+        <label id="csv-drop" class="dropzone" for="csv-input">
+          <input id="csv-input" class="visually-hidden" type="file" accept=".csv,text/csv">
+          <svg class="dropzone-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+          <span class="dropzone-title">CSV dosyasını buraya sürükleyin</span>
+          <span class="dropzone-hint">veya <span class="link-like">bilgisayarınızdan seçin</span> · en fazla <span data-max-size></span></span>
+        </label>
+
+        <div id="csv-file" class="file-chip" hidden>
+          <svg class="file-chip-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8Z"/><path d="M14 3v5h5"/></svg>
+          <div class="file-chip-text">
+            <span class="file-chip-name" data-name></span>
+            <span class="file-chip-meta" data-meta></span>
+          </div>
+          <button class="text-button" type="button" data-clear>Kaldır</button>
+        </div>
+
+        <p id="csv-error" class="message message-error" role="alert" hidden></p>
+
+        <div class="samples">
+          <span class="samples-label">Örnek veri:</span>
+          <div id="sample-buttons" class="chip-row"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="step-title" id="level-title"><span class="step-number">2</span> Sıkıştırma düzeyi</h2>
+        <div id="level-options" class="level-grid" role="radiogroup" aria-labelledby="level-title"></div>
+        <p id="level-warning" class="message message-warning" hidden></p>
+      </div>
+
+      <div class="card">
+        <h2 class="step-title"><span class="step-number">3</span> Sıkıştır ve indir</h2>
+        <div class="action-row">
+          <button id="compress-button" class="button button-primary" type="button" disabled>Sıkıştır</button>
+          <span id="compress-hint" class="muted">Önce bir CSV dosyası seçin.</span>
+        </div>
+
+        <div id="compress-progress" class="progress" hidden>
+          <div class="progress-track"><div class="progress-bar" data-bar></div></div>
+          <div class="progress-row">
+            <span class="progress-text" data-text aria-live="polite"></span>
+            <button class="text-button" type="button" data-cancel>İptal</button>
+          </div>
+        </div>
+
+        <p id="compress-error" class="message message-error" role="alert" hidden></p>
+      </div>
+
+      <!-- Sonuçlar -->
+      <section class="card" aria-labelledby="results-title">
+        <h2 class="section-title" id="results-title">Sonuçlar</h2>
+
+        <div id="run-result" hidden>
+          <dl class="stat-grid">
+            <div class="stat"><dt>Özgün boyut</dt><dd data-stat="original"></dd></div>
+            <div class="stat"><dt>Arşiv boyutu</dt><dd data-stat="archive"></dd></div>
+            <div class="stat"><dt>Değişim</dt><dd data-stat="change"></dd></div>
+            <div class="stat"><dt>Sıkıştırma süresi</dt><dd data-stat="encode"></dd></div>
+            <div class="stat"><dt>Geri açma süresi</dt><dd data-stat="decode"></dd></div>
+            <div class="stat"><dt>Seçilen yöntem</dt><dd data-stat="method"></dd></div>
+          </dl>
+
+          <p class="status" data-verify></p>
+
+          <div class="action-row">
+            <a class="button button-primary" data-download download>Arşivi indir (.izkod)</a>
+            <button class="button" type="button" data-open-archive>Bu arşivi geri aç</button>
+          </div>
+
+          <p class="note" data-mock-note hidden>
+            Örnek modda tarayıcı her düzey için yalnızca düzey 1 biçimini (RLE veya ham) üretir.
+            Gerçek düzey sonuçları sunucu bağlanınca gelir; beklenen boyutlar aşağıdaki karşılaştırmadadır.
+          </p>
+        </div>
+        <p id="run-empty" class="muted">Bir dosya sıkıştırdığınızda sonuçlar burada görünecek.</p>
+
+        <div class="comparison">
+          <div class="comparison-head">
+            <div>
+              <h3 class="subsection-title">Altı düzey karşılaştırması</h3>
+              <p class="muted small">Örnek sonuçlar · <span id="chart-subtitle"></span></p>
+            </div>
+            <div id="chart-datasets" class="segmented" role="group" aria-label="Örnek veri kümesi"></div>
+          </div>
+
+          <div id="level-chart" class="bar-chart" role="list" aria-label="Düzeylere göre arşiv boyutu"></div>
+          <p class="muted small chart-foot">Çubuk uzunluğu arşivin özgün dosyaya oranıdır. Tam genişlik özgün boyuttur.</p>
+          <div id="chart-tooltip" class="tooltip" role="tooltip" hidden></div>
+
+          <details class="table-view">
+            <summary>Tablo olarak göster</summary>
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Düzey</th>
+                    <th scope="col" class="num">Arşiv (bayt)</th>
+                    <th scope="col" class="num">Değişim</th>
+                    <th scope="col">Yöntem</th>
+                    <th scope="col" class="num">Sıkıştırma</th>
+                    <th scope="col" class="num">Geri açma</th>
+                  </tr>
+                </thead>
+                <tbody id="chart-table"></tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+      </section>
+    </section>
+
+    <!-- ───────────── GERİ AÇ ───────────── -->
+    <section id="panel-decompress" class="panel" role="tabpanel" aria-labelledby="tab-decompress" hidden>
+      <div class="card">
+        <h2 class="step-title"><span class="step-number">1</span> İzKod arşivi</h2>
+
+        <label id="archive-drop" class="dropzone" for="archive-input">
+          <input id="archive-input" class="visually-hidden" type="file" accept=".izkod">
+          <svg class="dropzone-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+          <span class="dropzone-title">.izkod arşivini buraya sürükleyin</span>
+          <span class="dropzone-hint">veya <span class="link-like">bilgisayarınızdan seçin</span></span>
+        </label>
+
+        <div id="archive-file" class="file-chip" hidden>
+          <svg class="file-chip-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 8v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8"/><path d="M1 3h22v5H1zM10 12h4"/></svg>
+          <div class="file-chip-text">
+            <span class="file-chip-name" data-name></span>
+            <span class="file-chip-meta" data-meta></span>
+          </div>
+          <button class="text-button" type="button" data-clear>Kaldır</button>
+        </div>
+
+        <p id="archive-error" class="message message-error" role="alert" hidden></p>
+      </div>
+
+      <div class="card">
+        <h2 class="step-title"><span class="step-number">2</span> Karşılaştırma <span class="optional">isteğe bağlı</span></h2>
+        <p class="muted">Özgün CSV'yi seçerseniz geri açılan dosya onunla bayt bayt karşılaştırılır.</p>
+        <div class="action-row">
+          <label class="button" for="original-input">Özgün CSV'yi seç</label>
+          <input id="original-input" class="visually-hidden" type="file" accept=".csv,text/csv">
+          <span id="original-name" class="muted"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="step-title"><span class="step-number">3</span> Geri aç ve indir</h2>
+        <div class="action-row">
+          <button id="decompress-button" class="button button-primary" type="button" disabled>Geri aç</button>
+        </div>
+
+        <div id="decompress-progress" class="progress" hidden>
+          <div class="progress-track"><div class="progress-bar" data-bar></div></div>
+          <div class="progress-row">
+            <span class="progress-text" data-text aria-live="polite"></span>
+            <button class="text-button" type="button" data-cancel>İptal</button>
+          </div>
+        </div>
+
+        <p id="decompress-error" class="message message-error" role="alert" hidden></p>
+
+        <div id="decompress-result" hidden>
+          <dl class="stat-grid">
+            <div class="stat"><dt>Arşiv boyutu</dt><dd data-stat="archive"></dd></div>
+            <div class="stat"><dt>Geri açılan boyut</dt><dd data-stat="restored"></dd></div>
+            <div class="stat"><dt>Geri açma süresi</dt><dd data-stat="decode"></dd></div>
+            <div class="stat"><dt>Arşiv yöntemi</dt><dd data-stat="method"></dd></div>
+          </dl>
+          <p class="status" data-verify></p>
+          <div class="action-row">
+            <a class="button button-primary" data-download download>CSV'yi indir</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="container site-footer">
+    <p class="muted small">İzKod · RLE, Huffman, blok ve sütun sözlüğü yöntemleriyle kayıpsız CSV sıkıştırma</p>
+  </footer>
+</body>
+</html>
