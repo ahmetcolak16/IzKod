@@ -5,13 +5,15 @@
    ═══════════════════════════════════════════════════════════════ */
 
 // Sunucu uç noktaları bağlanınca false yapın; başka bir şey değişmez.
-const USE_MOCK = true;
+const USE_MOCK = false;
 
 // app.py içindeki MAX_UPLOAD_BYTES ile aynı tutulmalıdır.
 const MAX_CSV_BYTES = 25 * 1024 * 1024;
 
 // Bu boyutun üstünde düzey 5 ve 6 için uyarı gösterilir.
 const SLOW_WARNING_BYTES = 1024 * 1024;
+const MAX_COMPARE_BYTES = 2 * 1024 * 1024;
+const USER_RESULT = "__yuklenen__";
 
 /* ═══════════════════════════════════════════════════════════════
    2. SABİT VERİLER
@@ -20,7 +22,7 @@ const SLOW_WARNING_BYTES = 1024 * 1024;
 const LEVELS = [
   { level: 1, name: "Çok Hafif", desc: "Tüm dosyada RLE dener; küçülmezse dosyayı ham saklar." },
   { level: 2, name: "Hafif", desc: "RLE'ye ek olarak tüm dosyada Huffman kodlamasını dener." },
-  { level: 3, name: "Orta", desc: "Dosyayı 16 KiB bloklara böler, her bloğa en iyi yöntemi seçer." },
+  { level: 3, name: "Orta", desc: "Dosyayı 16 KB bloklara böler, her bloğa en iyi yöntemi seçer." },
   { level: 4, name: "Yüksek (Greedy)", desc: "Blok sınırlarını CSV satır sonlarında açgözlü seçimle belirler." },
   { level: 5, name: "Çok Yüksek (DP)", desc: "Blok sınırlarını dinamik programlamayla en küçük toplama göre seçer." },
   { level: 6, name: "Maksimum", desc: "Tekrar eden sütun değerlerini sözlükle kodlar; en güçlü ve en yavaş düzey." },
@@ -118,9 +120,23 @@ const httpApi = {
     body.append("file", file);
     return postForBlob("/decompress", body, signal);
   },
+
+    async compare(file, signal) {
+    const body = new FormData();
+    body.append("file", file);
+    return postForJson("/compare", body, signal);
+  },
 };
 
 async function postForBlob(url, body, signal) {
+  return (await post(url, body, signal)).blob();
+}
+
+async function postForJson(url, body, signal) {
+  return (await post(url, body, signal)).json();
+}
+
+async function post(url, body, signal) {
   let response;
   try {
     response = await fetch(url, { method: "POST", body, signal });
@@ -136,7 +152,7 @@ async function postForBlob(url, body, signal) {
     } catch {}
     throw new ApiError(message);
   }
-  return response.blob();
+  return response;
 }
 
 // Örnek katman: gerçek düzey 1 arşiv biçimini (IZK1 + 00 ham / 01 RLE)
@@ -163,6 +179,10 @@ const mockApi = {
     throw new ApiError(
       `${METHODS[method]} arşivleri örnek modda açılamaz; sunucu bağlantısı gerekir.`,
     );
+  },
+
+    async compare() {
+    throw new ApiError("Altı düzey karşılaştırması için sunucu bağlantısı gerekir.");
   },
 };
 
@@ -328,6 +348,7 @@ const state = {
   archiveFile: null,
   originalFile: null,
   chartSample: SAMPLES[0].file,
+  userResult: null, 
   busy: false,
 };
 
@@ -496,6 +517,7 @@ function updateCompressControls() {
   const file = state.csvFile;
   const button = $("#compress-button");
   button.disabled = !file || state.busy;
+  $("#compare-button").disabled = !file || state.busy || file.size > MAX_COMPARE_BYTES;
   $("#compress-hint").textContent = file
     ? `${levelLabel(state.level)} ile sıkıştırılacak.`
     : "Önce bir CSV dosyası seçin.";
@@ -544,6 +566,7 @@ function startProgress(container, label, estimate, onCancel) {
 
 function initCompress() {
   $("#compress-button").addEventListener("click", runCompress);
+  $("#compare-button").addEventListener("click", runCompare);
   $("#run-result [data-open-archive]").addEventListener("click", () => {
     if (!state.archive) return;
     setArchiveFile(state.archive.blob, state.archive.name);
@@ -586,6 +609,39 @@ async function runCompress() {
   } catch (error) {
     const message =
       error.name === "AbortError" ? "Sıkıştırma iptal edildi." : error.message || "Beklenmeyen bir hata oluştu.";
+    showMessage($("#compress-error"), message);
+    if (!(error instanceof ApiError) && error.name !== "AbortError") console.error(error);
+  } finally {
+    stop();
+    state.busy = false;
+    updateCompressControls();
+  }
+}
+
+async function runCompare() {
+  const file = state.csvFile;
+  if (!file || state.busy) return;
+
+  const controller = new AbortController();
+  state.busy = true;
+  updateCompressControls();
+  showMessage($("#compress-error"), "");
+  const estimate = LEVELS.reduce((sum, { level }) => sum + estimateSeconds(level, file.size), 0);
+  const stop = startProgress(
+    $("#compress-progress"),
+    "Altı düzey ölçülüyor…",
+    estimate,
+    () => controller.abort(),
+  );
+
+  try {
+    state.userResult = await api.compare(file, controller.signal);
+    $("#user-dataset").hidden = false;
+    setChartSample(USER_RESULT);
+    $(".comparison").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (error) {
+    const message =
+      error.name === "AbortError" ? "Karşılaştırma iptal edildi." : error.message || "Beklenmeyen bir hata oluştu.";
     showMessage($("#compress-error"), message);
     if (!(error instanceof ApiError) && error.name !== "AbortError") console.error(error);
   } finally {
@@ -739,6 +795,16 @@ function initChart() {
     button.addEventListener("click", () => setChartSample(sample.file));
     group.append(button);
   }
+    // Yüklenen dosyanın sekmesi: ilk karşılaştırmadan sonra görünür.
+  const userButton = document.createElement("button");
+  userButton.type = "button";
+  userButton.id = "user-dataset";
+  userButton.dataset.file = USER_RESULT;
+  userButton.textContent = "Yüklenen dosya";
+  userButton.hidden = true;
+  userButton.addEventListener("click", () => setChartSample(USER_RESULT));
+  group.append(userButton);
+
   renderChart();
 }
 
@@ -748,11 +814,12 @@ function setChartSample(file) {
 }
 
 function renderChart() {
-  const sample = SAMPLES.find((item) => item.file === state.chartSample);
-  document.querySelectorAll("#chart-datasets button").forEach((button) => {
-    button.setAttribute("aria-pressed", String(button.dataset.file === sample.file));
-  });
-  $("#chart-subtitle").textContent = `${sample.file} · özgün ${formatBytes(sample.original)}`;
+  const isUser = state.chartSample === USER_RESULT;
+  const sample = isUser ? state.userResult : SAMPLES.find((item) => item.file === state.chartSample);  document.querySelectorAll("#chart-datasets button").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.file === state.chartSample));
+    });
+  const source = isUser ? "Yüklediğiniz dosyanın ölçümü" : "Örnek sonuçlar";
+  $("#chart-subtitle").textContent = `${source} · ${sample.file} · özgün ${formatBytes(sample.original)}`;
 
   const chart = $("#level-chart");
   const table = $("#chart-table");
