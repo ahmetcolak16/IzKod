@@ -80,6 +80,7 @@
         <h2 class="step-title"><span class="step-number">3</span> Sıkıştır ve indir</h2>
         <div class="action-row">
           <button id="compress-button" class="button button-primary" type="button" disabled>Sıkıştır</button>
+          <button id="compare-button" class="button" type="button" disabled>6 düzeyi karşılaştır</button>
           <span id="compress-hint" class="muted">Önce bir CSV dosyası seçin.</span>
         </div>
 
@@ -126,8 +127,7 @@
           <div class="comparison-head">
             <div>
               <h3 class="subsection-title">Altı düzey karşılaştırması</h3>
-              <p class="muted small">Örnek sonuçlar · <span id="chart-subtitle"></span></p>
-            </div>
+            <p class="muted small" id="chart-subtitle"></p></div>
             <div id="chart-datasets" class="segmented" role="group" aria-label="Örnek veri kümesi"></div>
           </div>
 
