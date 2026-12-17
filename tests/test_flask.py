@@ -55,7 +55,7 @@ def test_uctan_uca(istemci, duzey):
     """Dosya seç → sıkıştır → arşivi geri aç → aynı CSV."""
     cevap = sikistir(istemci, duzey=str(duzey))
     assert cevap.status_code == 200
-    assert cevap.data.startswith(b"IZK1")
+    assert cevap.data.startswith(b"IZK2")
     assert "ornek.izkod" in cevap.headers["Content-Disposition"]
 
     acilan = ac(istemci, cevap.data)

@@ -29,8 +29,9 @@ def encode_candidate(data: bytes, layers: list[list[int]]) -> bytes:
     return adaptive_blocks.encode_archive(data, _best_boundaries(data, layers))
 
 
-def encode(data: bytes) -> bytes:
-    best_archive = level_3.encode(data)
+def encode(data: bytes, *, best_archive: bytes | None = None) -> bytes:
+    if best_archive is None:
+        best_archive = level_3.encode(data)
     layers = adaptive_blocks.candidate_layers(data)
     if layers is None:
         return best_archive

@@ -1,5 +1,7 @@
 """İzKod seviye 6: tekrar eden CSV alanlarını sütun sözlüğüyle kodlar."""
 
+from algorithms.izkod.limits import MAX_OUTPUT, check_size
+
 import re
 from collections import Counter
 from struct import Struct
@@ -69,8 +71,9 @@ def _encode_dictionary(data: bytes, entries: list[tuple[int, bytes]]) -> bytes:
     return bytes(encoded)
 
 
-def encode(data: bytes) -> bytes:
-    best_archive = level_5.encode(data)
+def encode(data: bytes, *, best_archive: bytes | None = None) -> bytes:
+    if best_archive is None:
+        best_archive = level_5.encode(data)
     try:
         entries = _dictionary_entries(data)
     except ValueError:
@@ -80,16 +83,16 @@ def encode(data: bytes) -> bytes:
         return best_archive
 
     candidate = DICTIONARY_HEADER + level_2.encode(_encode_dictionary(data, entries))
-    if len(candidate) < len(best_archive) and decode(candidate) == data:
+    if len(candidate) < len(best_archive) and decode(candidate, max_output=len(data)) == data:
         return candidate
     return best_archive
 
 
-def decode(archive: bytes) -> bytes:
+def decode(archive: bytes, *, max_output: int = MAX_OUTPUT) -> bytes:
     if not archive.startswith(DICTIONARY_HEADER):
-        return level_5.decode(archive)
+        return level_5.decode(archive, max_output=max_output)
 
-    encoded = level_2.decode(archive[len(DICTIONARY_HEADER):])
+    encoded = level_2.decode(archive[len(DICTIONARY_HEADER):], max_output=2 * max_output + 1 + MAX_ENTRIES * (ENTRY_LENGTH.size + MAX_FIELD_SIZE))
     if not encoded or encoded[0] == 0:
         raise ValueError("İzKod sütun sözlüğü eksik.")
 
@@ -108,11 +111,14 @@ def decode(archive: bytes) -> bytes:
 
     decoded = bytearray()
     while (marker := encoded.find(ESCAPE, offset)) != -1:
+        check_size(len(decoded) + marker - offset, max_output)
         decoded.extend(encoded[offset:marker])
         if marker + 1 >= len(encoded) or encoded[marker + 1] >= len(values):
             raise ValueError("İzKod sözlük kodu geçersiz.")
+        check_size(len(decoded) + len(values[encoded[marker + 1]]), max_output)
         decoded.extend(values[encoded[marker + 1]])
         offset = marker + 2
 
+    check_size(len(decoded) + len(encoded) - offset, max_output)
     decoded.extend(encoded[offset:])
     return bytes(decoded)
