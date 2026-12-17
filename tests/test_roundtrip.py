@@ -30,10 +30,10 @@ def test_gidis_donus(yol, duzey):
 def test_yuksek_duzey_daha_buyuk_degil(yol):
     """Her düzey alt düzeyleri de denediği için arşiv düzey arttıkça büyümemeli."""
     veri = yol.read_bytes()
-    boyutlar = [len(api.compress(veri, d)) for d in range(1, 7)]
+    boyutlar = [len(archive) for archive in api.compress_all(veri)]
     assert boyutlar == sorted(boyutlar, reverse=True), f"Boyutlar: {boyutlar}"
 
 
 @pytest.mark.parametrize("duzey", range(1, 7))
 def test_arsiv_imzasi(duzey):
-    assert api.compress(b"a,b\n1,2\n", duzey).startswith(b"IZK1")
+    assert api.compress(b"a,b\n1,2\n", duzey).startswith(b"IZK2")

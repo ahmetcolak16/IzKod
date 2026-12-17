@@ -1,3 +1,5 @@
+
+from algorithms.izkod.limits import MAX_OUTPUT, check_size
 def encode(data: bytes) -> bytes:
     """Veriyi RLE ile kodlar."""
     if not data:
@@ -21,7 +23,7 @@ def encode(data: bytes) -> bytes:
     return bytes(encoded)
 
 
-def decode(data: bytes) -> bytes:
+def decode(data: bytes, *, max_output: int = MAX_OUTPUT) -> bytes:
     """RLE ile kodlanmış veriyi geri açar."""
     if len(data) % 2 != 0:
         raise ValueError("RLE verisinde eksik bayt çifti var.")
@@ -35,6 +37,7 @@ def decode(data: bytes) -> bytes:
         if count == 0:
             raise ValueError("RLE tekrar sayısı sıfır olamaz.")
 
+        check_size(len(decoded) + count, max_output)
         decoded.extend(bytes([value]) * count)
 
     return bytes(decoded)

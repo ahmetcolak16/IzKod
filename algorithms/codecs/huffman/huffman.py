@@ -1,3 +1,5 @@
+
+from algorithms.izkod.limits import MAX_OUTPUT, check_size
 from collections import Counter
 from heapq import heapify, heappop, heappush
 from struct import Struct
@@ -63,7 +65,7 @@ def encode(data: bytes) -> bytes:
     return bytes(encoded)
 
 
-def decode(data: bytes) -> bytes:
+def decode(data: bytes, *, max_output: int = MAX_OUTPUT) -> bytes:
     if not data:
         return b""
     if len(data) < HEADER.size:
@@ -82,16 +84,19 @@ def decode(data: bytes) -> bytes:
         frequencies[value] = count
 
     total = sum(frequencies.values())
+    check_size(total, max_output)
     tree = build_tree(frequencies)
 
     # Tek bir bayt türü varsa frekansı, veriyi geri açmak için yeterlidir.
     if isinstance(tree, int):
+        if len(data) != payload_start:
+            raise ValueError("Huffman verisinde fazla bayt var.")
         return bytes([tree]) * total
 
     decoded = bytearray()
     node = tree
 
-    for packed_byte in data[payload_start:]:
+    for index, packed_byte in enumerate(data[payload_start:], start=payload_start):
         for position in range(7, -1, -1):
             bit = (packed_byte >> position) & 1
             node = node[bit]
@@ -99,6 +104,10 @@ def decode(data: bytes) -> bytes:
             if isinstance(node, int):
                 decoded.append(node)
                 if len(decoded) == total:
+                    if index != len(data) - 1 or packed_byte & ((1 << position) - 1):
+                        raise ValueError("Huffman dolgu bitleri veya uzunluğu geçersiz.")
+                    if Counter(decoded) != frequencies:
+                        raise ValueError("Huffman frekansları uyuşmuyor.")
                     return bytes(decoded)
                 node = tree
 

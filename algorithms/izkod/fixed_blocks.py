@@ -1,3 +1,5 @@
+
+from algorithms.izkod.limits import MAX_OUTPUT, check_size
 from struct import Struct
 
 from algorithms.codecs.huffman import huffman
@@ -25,7 +27,7 @@ def encode(data: bytes, *, allow_raw: bool = False) -> bytes:
     )
 
 
-def decode(archive: bytes, *, allow_raw: bool = False) -> bytes:
+def decode(archive: bytes, *, allow_raw: bool = False, max_output: int = MAX_OUTPUT) -> bytes:
     original = bytearray()
     offset = 0
     method_count = len(CODECS) + int(allow_raw)
@@ -43,9 +45,10 @@ def decode(archive: bytes, *, allow_raw: bool = False) -> bytes:
 
         payload = archive[start:end]
         if method == RAW_METHOD:
+            check_size(len(original) + len(payload), max_output)
             original.extend(payload)
         else:
-            original.extend(CODECS[method].decode(payload))
+            original.extend(CODECS[method].decode(payload, max_output=max_output - len(original)))
         offset = end
 
     return bytes(original)
