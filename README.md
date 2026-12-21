@@ -38,7 +38,7 @@ git clone https://github.com/ahmetcolak16/IzKod.git
 cd IzKod
 
 python3 -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+source .venv/bin/activate        # Windows: .venv\Scripts\activate  (MSYS2 Python: .venv\bin\activate)
 
 pip install -r requirements.txt
 ```
@@ -59,14 +59,19 @@ Proje kökünde:
 python app.py
 ```
 
-Ardından tarayıcıda **http://127.0.0.1:5000** adresini açın.
+Ardından tarayıcıda **http://127.0.0.1:5000** adresini açın. Sunucu varsayılan olarak debug modu **kapalı** çalışır. Geliştirme sırasında debug modunu (otomatik yeniden başlatma, ayrıntılı hata sayfası) açmak için:
+
+```bash
+FLASK_DEBUG=1 python app.py               # Linux / macOS
+$env:FLASK_DEBUG = "1"; python app.py     # PowerShell
+```
 
 Arayüzde şunları yapabilirsiniz:
 
 - CSV dosyasını sürükleyip bırakmak ya da seçmek (en fazla 25 MB) veya hazır örnek verilerden birini yüklemek
 - Altı düzeyden birini seçip sıkıştırmak ve `.izkod` arşivini indirmek. Arşiv, indirilmeden önce geri açılıp özgün dosyayla karşılaştırılır; eşleşmezse indirme engellenir.
 - Bir arşivi geri açıp CSV'yi indirmek, isteğe bağlı olarak özgün dosyayla karşılaştırmak
-- Yüklenen dosyayı altı düzeyin hepsinde ölçmek (en fazla 2 MB) ve sonuçları grafik ile tabloda görmek
+- Yüklenen dosyayı altı düzeyin hepsinde ölçmek (en fazla 2 MB) ve sonuçları grafik ile tabloda görmek; karşılaştırma iptal edilirse sunucu kalan düzeyleri hesaplamaz
 
 ### Komut satırından karşılaştırma
 
@@ -95,18 +100,25 @@ assert restored == csv_bytes
 pytest
 ```
 
-Testler gidiş-dönüş (sıkıştır/geri aç), bozuk arşivler, Flask uç noktaları ve Greedy/DP karşılaştırmasını kapsar. Uç durum CSV'leri `tests/data/` klasöründedir ve `tests/make_test_data.py` ile yeniden üretilebilir.
+- `tests/test_roundtrip.py`: her test CSV'si her düzeyde bayt bayt aynı geri açılıyor mu
+- `tests/test_bozulma.py`: bozuk arşivler (CRC32, boyut sınırları) yakalanıyor mu
+- `tests/test_flask.py`, `tests/test_sunucu.py`: hatalı istekler, 25 MB sınırı, süre başlıkları, debug modu
+- `tests/test_compare.py`: karşılaştırma sonuçları, hata yönetimi ve iptal
+- `tests/test_greedy_dp.py`: örnek dosyada DP'nin Greedy'den daha küçük arşiv ürettiği
+
+Uç durum CSV'leri `tests/data/` klasöründedir ve `tests/make_test_data.py` ile yeniden üretilebilir.
 
 ## HTTP uç noktaları
 
 | Yöntem | Yol | İstek | Yanıt |
 |---|---|---|---|
-| `POST` | `/compress` | `file` (CSV), `level` (1–6) | `.izkod` arşivi |
-| `POST` | `/decompress` | `file` (`.izkod`) | Özgün CSV |
-| `POST` | `/compare` | `file` (CSV, en fazla 2 MB) | Altı düzeyin sonuçları (JSON) |
+| `POST` | `/compress` | `file` (CSV, en fazla 25 MB), `level` (1–6) | `.izkod` arşivi; süre `X-Sikistirma-Ms` başlığında |
+| `POST` | `/decompress` | `file` (IZK1 veya IZK2 arşivi) | Özgün CSV; süre `X-Acma-Ms` başlığında |
+| `POST` | `/compare` | `file` (CSV, en fazla 2 MB), isteğe bağlı `job` | Altı düzeyin boyut ve süreleri (JSON) |
+| `POST` | `/compare/<job>/iptal` | — | Çalışan karşılaştırmayı durdurur; kalan düzeyler hesaplanmaz |
 | `GET` | `/ornek-veri/<ad>` | — | `kontrol_test_verileri` içindeki örnek CSV |
 
-İstekler `multipart/form-data` biçimindedir. Hatalar `{"hata": "<mesaj>"}` biçiminde JSON olarak döner.
+İstekler `multipart/form-data` biçimindedir. Bütün hatalar `{"hata": "<mesaj>"}` biçiminde JSON olarak döner. Süreler sunucuda yalnızca algoritma çağrısı için ölçülür (ağ hariç).
 
 ## Proje yapısı
 

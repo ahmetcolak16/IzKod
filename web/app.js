@@ -111,6 +111,8 @@ const SAMPLES = [
      compress(file, level 1–6, signal) → Promise<Blob>    .izkod arşivinin baytları
      decompress(file, signal)          → Promise<Blob>    özgün CSV'nin baytları
      compare(file, signal)             → Promise<object>  { file, original, levels: [...] }
+   Sunucu, algoritmanın süresini yanıt başlığında gönderir (X-Sikistirma-Ms,
+   X-Acma-Ms); bu değer dönen Blob'un serverMs alanına konur.
    Sunucu hatasında ApiError (sunucunun "hata" mesajıyla), iptalde AbortError fırlatır.
    ═══════════════════════════════════════════════════════════════ */
 
@@ -121,24 +123,44 @@ const api = {
     const body = new FormData();
     body.append("file", file);
     body.append("level", String(level));
-    return postForBlob("/compress", body, signal);
+    return postForBlob("/compress", body, signal, "X-Sikistirma-Ms");
   },
 
   async decompress(file, signal) {
     const body = new FormData();
     body.append("file", file);
-    return postForBlob("/decompress", body, signal);
+    return postForBlob("/decompress", body, signal, "X-Acma-Ms");
   },
 
   async compare(file, signal) {
+    // İş kimliği: iptal edilince sunucu kalan düzeyleri hesaplamayı bıraksın.
+    const job = newJobId();
     const body = new FormData();
     body.append("file", file);
-    return postForJson("/compare", body, signal);
+    body.append("job", job);
+    const cancelOnServer = () => {
+      fetch(`/compare/${job}/iptal`, { method: "POST", keepalive: true }).catch(() => {});
+    };
+    signal?.addEventListener("abort", cancelOnServer, { once: true });
+    try {
+      return await postForJson("/compare", body, signal);
+    } finally {
+      signal?.removeEventListener("abort", cancelOnServer);
+    }
   },
 };
 
-async function postForBlob(url, body, signal) {
-  return (await post(url, body, signal)).blob();
+function newJobId() {
+  // randomUUID yalnızca güvenli bağlamda (localhost, https) vardır.
+  return crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+async function postForBlob(url, body, signal, timingHeader) {
+  const response = await post(url, body, signal);
+  const blob = await response.blob();
+  const serverMs = Number.parseFloat(response.headers.get(timingHeader) ?? "");
+  if (Number.isFinite(serverMs)) blob.serverMs = serverMs;
+  return blob;
 }
 
 async function postForJson(url, body, signal) {
@@ -567,12 +589,13 @@ async function runCompress() {
   try {
     let started = performance.now();
     const archive = await api.compress(file, level, controller.signal);
-    const encodeMs = performance.now() - started;
+    // Sunucunun ölçtüğü algoritma süresi; başlık yoksa tarayıcıdaki toplam süre.
+    const encodeMs = archive.serverMs ?? performance.now() - started;
 
     // Kayıpsızlık denetimi: arşivi hemen geri açıp özgün dosyayla karşılaştır.
     started = performance.now();
     const restored = await api.decompress(archive, controller.signal);
-    const decodeMs = performance.now() - started;
+    const decodeMs = restored.serverMs ?? performance.now() - started;
     const lossless = await sameBytes(file, restored);
     const header = await readArchiveHeader(archive);
 
@@ -741,7 +764,7 @@ async function runDecompress() {
   try {
     const started = performance.now();
     const restored = await api.decompress(archive.blob, controller.signal);
-    const decodeMs = performance.now() - started;
+    const decodeMs = restored.serverMs ?? performance.now() - started;
 
     const root = $("#decompress-result");
     const stat = (key) => $(`[data-stat="${key}"]`, root);
