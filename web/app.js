@@ -28,8 +28,11 @@ const LEVELS = [
   { level: 6, name: "Maksimum", desc: "Tekrar eden sütun değerlerini sözlükle kodlar; en güçlü ve en yavaş düzey." },
 ];
 
-// Arşivin 5. baytı (indeks 4) saklama yöntemini belirtir.
+// Arşivin 5. baytı (indeks 4) iki biçimde de saklama yöntemini belirtir.
+// Sunucu IZK2 üretir (25 baytlık başlık, bkz. algorithms/IZK2.md); IZK1 eski
+// arşivler ve örnek katman içindir.
 const ARCHIVE_MAGIC = [0x49, 0x5a, 0x4b, 0x31]; // "IZK1"
+const ARCHIVE_MAGIC_V2 = [0x49, 0x5a, 0x4b, 0x32]; // "IZK2"
 const METHODS = {
   0: "Ham",
   1: "RLE",
@@ -41,19 +44,19 @@ const METHODS = {
 // Megabayt başına kabaca sıkıştırma süresi (saniye), yerel ölçümlerden.
 const SECONDS_PER_MB = { 1: 0.1, 2: 0.2, 3: 0.45, 4: 2.5, 5: 14, 6: 15 };
 
-// compare_codecs.py ile ölçülen gerçek sonuçlar (bayt, ms).
+// Gerçek ölçümler (bayt, ms). Boyutlar IZK2 arşivleri içindir (/compare ile ölçüldü).
 const SAMPLES = [
   {
     file: "test_verisi.csv",
     label: "Sipariş verisi",
     original: 81948,
     levels: [
-      { size: 81953, method: 0, encodeMs: 8.6, decodeMs: 0.01 },
-      { size: 43403, method: 2, encodeMs: 19.8, decodeMs: 27.86 },
-      { size: 43403, method: 2, encodeMs: 39.73, decodeMs: 27.73 },
-      { size: 43403, method: 2, encodeMs: 224.85, decodeMs: 28.56 },
-      { size: 43273, method: 3, encodeMs: 1262.37, decodeMs: 27.15 },
-      { size: 19938, method: 4, encodeMs: 1329.06, decodeMs: 13.68 },
+      { size: 81973, method: 0, encodeMs: 8.6, decodeMs: 0.01 },
+      { size: 43423, method: 2, encodeMs: 19.8, decodeMs: 27.86 },
+      { size: 43423, method: 2, encodeMs: 39.73, decodeMs: 27.73 },
+      { size: 43423, method: 2, encodeMs: 224.85, decodeMs: 28.56 },
+      { size: 43293, method: 3, encodeMs: 1262.37, decodeMs: 27.15 },
+      { size: 19958, method: 4, encodeMs: 1329.06, decodeMs: 13.68 },
     ],
   },
   {
@@ -61,12 +64,12 @@ const SAMPLES = [
     label: "Az tekrar",
     original: 82833,
     levels: [
-      { size: 82838, method: 0, encodeMs: 6.23, decodeMs: 0.0 },
-      { size: 61840, method: 2, encodeMs: 13.03, decodeMs: 22.8 },
-      { size: 61840, method: 2, encodeMs: 26.8, decodeMs: 22.97 },
-      { size: 61840, method: 2, encodeMs: 133.45, decodeMs: 23.57 },
-      { size: 61840, method: 2, encodeMs: 898.88, decodeMs: 22.68 },
-      { size: 61840, method: 2, encodeMs: 904.98, decodeMs: 25.97 },
+      { size: 82858, method: 0, encodeMs: 6.23, decodeMs: 0.0 },
+      { size: 61860, method: 2, encodeMs: 13.03, decodeMs: 22.8 },
+      { size: 61860, method: 2, encodeMs: 26.8, decodeMs: 22.97 },
+      { size: 61860, method: 2, encodeMs: 133.45, decodeMs: 23.57 },
+      { size: 61860, method: 2, encodeMs: 898.88, decodeMs: 22.68 },
+      { size: 61860, method: 2, encodeMs: 904.98, decodeMs: 25.97 },
     ],
   },
   {
@@ -74,12 +77,12 @@ const SAMPLES = [
     label: "Dengeli tekrar",
     original: 82833,
     levels: [
-      { size: 82838, method: 0, encodeMs: 4.93, decodeMs: 0.0 },
-      { size: 56204, method: 2, encodeMs: 11.68, decodeMs: 20.3 },
-      { size: 56204, method: 2, encodeMs: 24.61, decodeMs: 20.68 },
-      { size: 56204, method: 2, encodeMs: 132.94, decodeMs: 20.3 },
-      { size: 56204, method: 2, encodeMs: 807.84, decodeMs: 21.05 },
-      { size: 36659, method: 4, encodeMs: 816.58, decodeMs: 14.17 },
+      { size: 82858, method: 0, encodeMs: 4.93, decodeMs: 0.0 },
+      { size: 56224, method: 2, encodeMs: 11.68, decodeMs: 20.3 },
+      { size: 56224, method: 2, encodeMs: 24.61, decodeMs: 20.68 },
+      { size: 56224, method: 2, encodeMs: 132.94, decodeMs: 20.3 },
+      { size: 56224, method: 2, encodeMs: 807.84, decodeMs: 21.05 },
+      { size: 36679, method: 4, encodeMs: 816.58, decodeMs: 14.17 },
     ],
   },
   {
@@ -87,12 +90,12 @@ const SAMPLES = [
     label: "Yoğun tekrar",
     original: 82833,
     levels: [
-      { size: 68815, method: 1, encodeMs: 6.52, decodeMs: 5.48 },
-      { size: 41510, method: 2, encodeMs: 17.28, decodeMs: 26.51 },
-      { size: 41510, method: 2, encodeMs: 34.77, decodeMs: 26.26 },
-      { size: 41510, method: 2, encodeMs: 165.9, decodeMs: 25.64 },
-      { size: 41510, method: 2, encodeMs: 1108.18, decodeMs: 27.28 },
-      { size: 7041, method: 4, encodeMs: 1156.42, decodeMs: 5.11 },
+      { size: 68835, method: 1, encodeMs: 6.52, decodeMs: 5.48 },
+      { size: 41530, method: 2, encodeMs: 17.28, decodeMs: 26.51 },
+      { size: 41530, method: 2, encodeMs: 34.77, decodeMs: 26.26 },
+      { size: 41530, method: 2, encodeMs: 165.9, decodeMs: 25.64 },
+      { size: 41530, method: 2, encodeMs: 1108.18, decodeMs: 27.28 },
+      { size: 7061, method: 4, encodeMs: 1156.42, decodeMs: 5.11 },
     ],
   },
 ];
@@ -173,6 +176,9 @@ const mockApi = {
     await simulatedDelay(0.3, signal);
 
     const method = readMethod(archive);
+    if (!startsWith(archive, ARCHIVE_MAGIC)) {
+      throw new ApiError("IZK2 arşivleri örnek modda açılamaz; sunucu bağlantısı gerekir.");
+    }
     const payload = archive.subarray(5);
     if (method === 0) return new Blob([payload], { type: "text/csv" });
     if (method === 1) return new Blob([rleDecode(payload)], { type: "text/csv" });
@@ -278,8 +284,12 @@ function estimateSeconds(level, bytes) {
   return SECONDS_PER_MB[level] * (bytes / (1024 * 1024));
 }
 
+function startsWith(bytes, magic) {
+  return magic.every((value, index) => bytes[index] === value);
+}
+
 function hasMagic(bytes) {
-  return bytes.length >= 5 && ARCHIVE_MAGIC.every((value, index) => bytes[index] === value);
+  return bytes.length >= 5 && (startsWith(bytes, ARCHIVE_MAGIC) || startsWith(bytes, ARCHIVE_MAGIC_V2));
 }
 
 function readMethod(bytes) {
