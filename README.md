@@ -1,45 +1,103 @@
 # İzKod
 
-CSV dosyalarını altı düzeyde kayıpsız sıkıştıran web uygulaması (RLE, Huffman, Greedy/DP blok bölme, sütun sözlüğü).
+İzKod, CSV dosyalarını **kayıpsız** sıkıştıran bir Python projesidir. Altı sıkıştırma düzeyi sunar; her düzey, altındaki düzeylerin sonuçlarını da dener ve en küçük arşivi seçer. Bu yüzden yüksek düzey hiçbir zaman daha büyük dosya üretmez. Geri açılan dosya, özgün CSV ile bayt bayt aynıdır.
+
+Proje iki parçadan oluşur:
+
+- **Sıkıştırma motoru** (`algorithms/`): RLE, Huffman, blok tabanlı sıkıştırma ve sütun sözlüğü.
+- **Web arayüzü** (`app.py` + `web/`): CSV yükleyip sıkıştırma, arşivi geri açma ve düzeyleri karşılaştırma.
+
+## Sıkıştırma düzeyleri
+
+| Düzey | Ad | Yöntem |
+|---|---|---|
+| 1 | Çok Hafif | Tüm dosyada RLE; küçülmezse ham saklar |
+| 2 | Hafif | RLE'ye ek olarak tüm dosyada Huffman kodlaması |
+| 3 | Orta | Dosyayı 16 KB bloklara böler, her bloğa en iyi yöntemi seçer |
+| 4 | Yüksek (Greedy) | Blok sınırlarını CSV satır sonlarında açgözlü seçimle belirler |
+| 5 | Çok Yüksek (DP) | Blok sınırlarını dinamik programlamayla en küçük toplama göre seçer |
+| 6 | Maksimum | Tekrar eden sütun değerlerini sözlükle kodlar |
+
+Örnek sonuç (`test_verisi.csv`, 81.948 bayt): düzey 2 ile 43.423 bayt (−47%), düzey 6 ile 19.958 bayt (−75,65%).
+
+Düzey 5 ve 6 büyük dosyalarda yavaştır (yaklaşık 15 sn/MB). Hızlı sonuç için düzey 2 veya 3 yeterlidir.
+
+## Arşiv biçimi
+
+Sıkıştırılan dosyalar `.izkod` uzantılıdır ve **IZK2** biçimindedir: 25 baytlık başlık (imza, yöntem, özgün boyut, veri boyutu, CRC32) ve ardından sıkıştırılmış veri. CRC32 sayesinde bozuk arşivler reddedilir. Eski **IZK1** arşivleri de açılabilir. Ayrıntılar: [`algorithms/IZK2.md`](algorithms/IZK2.md).
+
+## Gereksinimler
+
+- Python 3.10 veya üstü
+- `pip`
 
 ## Kurulum
 
-Python 3.10 veya üstü gerekir.
+```bash
+git clone https://github.com/ahmetcolak16/IzKod.git
+cd IzKod
 
-```
-python -m venv .venv
-.venv\Scripts\activate          # Windows (MSYS2 Python'da: .venv\bin\activate)
+python3 -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate  (MSYS2 Python: .venv\bin\activate)
+
 pip install -r requirements.txt
+```
+
+Debian/Ubuntu'da `python3 -m venv` "ensurepip is not available" hatası verirse önce sanal ortam paketini kurun (sürüm numarasını kendi Python sürümünüze göre değiştirin):
+
+```bash
+sudo apt install python3.14-venv
 ```
 
 ## Çalıştırma
 
-```
+### Web arayüzü
+
+Proje kökünde:
+
+```bash
 python app.py
 ```
 
-Tarayıcıda `http://127.0.0.1:5000` adresini açın. Sunucu varsayılan olarak debug modu **kapalı** çalışır.
-Geliştirme sırasında debug modunu (otomatik yeniden başlatma, ayrıntılı hata sayfası) açmak için:
+Ardından tarayıcıda **http://127.0.0.1:5000** adresini açın. Sunucu varsayılan olarak debug modu **kapalı** çalışır. Geliştirme sırasında debug modunu (otomatik yeniden başlatma, ayrıntılı hata sayfası) açmak için:
 
-```
-$env:FLASK_DEBUG = "1"; python app.py     # PowerShell
+```bash
 FLASK_DEBUG=1 python app.py               # Linux / macOS
+$env:FLASK_DEBUG = "1"; python app.py     # PowerShell
 ```
 
-## Sunucu uç noktaları
+Arayüzde şunları yapabilirsiniz:
 
-| Adres | Görev |
-| --- | --- |
-| `POST /compress` | `file` (CSV, en fazla 25 MB) + `level` (1–6) → `.izkod` arşivi. Süre: `X-Sikistirma-Ms` başlığı |
-| `POST /decompress` | `file` (IZK1 veya IZK2 arşivi) → CSV. Süre: `X-Acma-Ms` başlığı |
-| `POST /compare` | `file` (CSV, en fazla 2 MB) + isteğe bağlı `job` → altı düzeyin boyut ve süreleri (JSON) |
-| `POST /compare/<job>/iptal` | Çalışan karşılaştırmayı durdurur; kalan düzeyler hesaplanmaz |
+- CSV dosyasını sürükleyip bırakmak ya da seçmek (en fazla 25 MB) veya hazır örnek verilerden birini yüklemek
+- Altı düzeyden birini seçip sıkıştırmak ve `.izkod` arşivini indirmek. Arşiv, indirilmeden önce geri açılıp özgün dosyayla karşılaştırılır; eşleşmezse indirme engellenir.
+- Bir arşivi geri açıp CSV'yi indirmek, isteğe bağlı olarak özgün dosyayla karşılaştırmak
+- Yüklenen dosyayı altı düzeyin hepsinde ölçmek (en fazla 2 MB) ve sonuçları grafik ile tabloda görmek; karşılaştırma iptal edilirse sunucu kalan düzeyleri hesaplamaz
+- İşlem sürerken dosya değiştirilirse işlem durdurulur; eski dosyanın sonucu yeni dosyanınmış gibi ekrana gelmez
 
-Bütün hatalar `{"hata": "<mesaj>"}` biçiminde JSON döner. Süreler sunucuda yalnızca algoritma çağrısı için ölçülür (ağ hariç).
+### Komut satırından karşılaştırma
+
+Bir CSV dosyasında tüm düzeyleri ve referans yöntemleri ölçer:
+
+```bash
+python -m algorithms.compare_codecs algorithms/kontrol_test_verileri/test_verisi.csv
+```
+
+Bu betik düzeyleri iç (IZK1) gösterimle ölçer; bu yüzden gösterdiği boyutlar, web arayüzünün ve `api.compress`'in ürettiği IZK2 arşivlerinden 20 bayt küçüktür.
+
+### Python'dan kullanım
+
+```python
+from algorithms.izkod import api
+
+csv_bytes = open("veri.csv", "rb").read()
+archive = api.compress(csv_bytes, 6)       # düzey 1–6
+restored = api.decompress(archive)         # IZK1 ve IZK2 arşivlerini açar
+assert restored == csv_bytes
+```
 
 ## Testler
 
-```
+```bash
 pytest
 ```
 
@@ -48,3 +106,38 @@ pytest
 - `tests/test_flask.py`, `tests/test_sunucu.py`: hatalı istekler, 25 MB sınırı, süre başlıkları, debug modu
 - `tests/test_compare.py`: karşılaştırma sonuçları, hata yönetimi ve iptal
 - `tests/test_greedy_dp.py`: örnek dosyada DP'nin Greedy'den daha küçük arşiv ürettiği
+
+Uç durum CSV'leri `tests/data/` klasöründedir ve `tests/make_test_data.py` ile yeniden üretilebilir.
+
+## HTTP uç noktaları
+
+| Yöntem | Yol | İstek | Yanıt |
+|---|---|---|---|
+| `POST` | `/compress` | `file` (CSV, en fazla 25 MB), `level` (1–6) | `.izkod` arşivi; süre `X-Sikistirma-Ms` başlığında |
+| `POST` | `/decompress` | `file` (IZK1 veya IZK2 arşivi) | Özgün CSV; süre `X-Acma-Ms` başlığında |
+| `POST` | `/compare` | `file` (CSV, en fazla 2 MB), isteğe bağlı `job` | Altı düzeyin boyut ve süreleri (JSON) |
+| `POST` | `/compare/<job>/iptal` | — | Çalışan karşılaştırmayı durdurur; kalan düzeyler hesaplanmaz |
+| `GET` | `/ornek-veri/<ad>` | — | `kontrol_test_verileri` içindeki örnek CSV |
+
+İstekler `multipart/form-data` biçimindedir. Bütün hatalar `{"hata": "<mesaj>"}` biçiminde JSON olarak döner. Süreler sunucuda yalnızca algoritma çağrısı için ölçülür (ağ hariç).
+
+## Proje yapısı
+
+```
+IzKod/
+├── app.py                      Flask uygulaması
+├── requirements.txt
+├── pytest.ini
+├── web/                        Arayüz (HTML, CSS, JavaScript; derleme adımı yok)
+│   ├── index.html
+│   ├── styles.css
+│   └── app.js
+├── algorithms/
+│   ├── IZK2.md                 Arşiv biçimi
+│   ├── compare_codecs.py       Komut satırı karşılaştırması
+│   ├── codecs/                 RLE ve Huffman
+│   ├── compression_levels/     level_1.py … level_6.py
+│   ├── izkod/                  api.py, blok sıkıştırma, boyut sınırları
+│   └── kontrol_test_verileri/  Örnek CSV'ler
+└── tests/                      pytest testleri ve test verileri
+```

@@ -4,15 +4,17 @@
    1. AYARLAR
    ═══════════════════════════════════════════════════════════════ */
 
-// Sunucu uç noktaları bağlanınca false yapın; başka bir şey değişmez.
-const USE_MOCK = false;
-
-// app.py içindeki MAX_UPLOAD_BYTES ile aynı tutulmalıdır.
+// app.py içindeki MAX_UPLOAD_BYTES ve algorithms/izkod/limits.py içindeki
+// MAX_OUTPUT ile aynı tutulmalıdır.
 const MAX_CSV_BYTES = 25 * 1024 * 1024;
+
+// app.py içindeki MAX_COMPARE_BYTES ile aynı tutulmalıdır.
+const MAX_COMPARE_BYTES = 2 * 1024 * 1024;
 
 // Bu boyutun üstünde düzey 5 ve 6 için uyarı gösterilir.
 const SLOW_WARNING_BYTES = 1024 * 1024;
-const MAX_COMPARE_BYTES = 2 * 1024 * 1024;
+
+// Grafikte yüklenen dosyanın karşılaştırma sonucunu temsil eden anahtar.
 const USER_RESULT = "__yuklenen__";
 
 /* ═══════════════════════════════════════════════════════════════
@@ -28,10 +30,14 @@ const LEVELS = [
   { level: 6, name: "Maksimum", desc: "Tekrar eden sütun değerlerini sözlükle kodlar; en güçlü ve en yavaş düzey." },
 ];
 
-// Arşivin 5. baytı (indeks 4) saklama yöntemini belirtir; IZK1 ve IZK2'de aynı yerdedir.
-// Örnek mod IZK1 üretir; sunucu (algorithms/izkod/api.py) IZK2 üretir, ikisini de açar.
-const ARCHIVE_MAGIC = [0x49, 0x5a, 0x4b, 0x31]; // "IZK1"
-const ARCHIVE_MAGICS = [ARCHIVE_MAGIC, [0x49, 0x5a, 0x4b, 0x32]]; // "IZK1", "IZK2"
+// Arşiv biçimleri (bkz. algorithms/IZK2.md). Sunucu IZK2 üretir; IZK1 eski
+// arşivler için hâlâ açılabilir. Yöntem baytı ikisinde de indeks 4'tedir.
+//   IZK1: "IZK1" + yöntem (1 bayt) + veri
+//   IZK2: ">4sBQQI" = "IZK2" + yöntem + özgün boyut (8) + veri boyutu (8) + CRC32 (4), toplam 25 bayt
+const IZK1_MAGIC = [0x49, 0x5a, 0x4b, 0x31]; // "IZK1"
+const IZK2_MAGIC = [0x49, 0x5a, 0x4b, 0x32]; // "IZK2"
+const IZK1_HEADER_SIZE = 5;
+const IZK2_HEADER_SIZE = 25;
 const METHODS = {
   0: "Ham",
   1: "RLE",
@@ -43,19 +49,20 @@ const METHODS = {
 // Megabayt başına kabaca sıkıştırma süresi (saniye), yerel ölçümlerden.
 const SECONDS_PER_MB = { 1: 0.1, 2: 0.2, 3: 0.45, 4: 2.5, 5: 14, 6: 15 };
 
-// compare_codecs.py ile ölçülen gerçek sonuçlar (bayt, ms).
+// Örnek CSV'lerin gerçek ölçümleri (bayt, ms), /compare ile alındı. Boyutlar
+// IZK2 arşivleri içindir; tüm düzeylerde kayıpsız geri açma doğrulandı.
 const SAMPLES = [
   {
     file: "test_verisi.csv",
     label: "Sipariş verisi",
     original: 81948,
     levels: [
-      { size: 81953, method: 0, encodeMs: 8.6, decodeMs: 0.01 },
-      { size: 43403, method: 2, encodeMs: 19.8, decodeMs: 27.86 },
-      { size: 43403, method: 2, encodeMs: 39.73, decodeMs: 27.73 },
-      { size: 43403, method: 2, encodeMs: 224.85, decodeMs: 28.56 },
-      { size: 43273, method: 3, encodeMs: 1262.37, decodeMs: 27.15 },
-      { size: 19938, method: 4, encodeMs: 1329.06, decodeMs: 13.68 },
+      { size: 81973, method: 0, encodeMs: 8.6, decodeMs: 0.01, lossless: true },
+      { size: 43423, method: 2, encodeMs: 19.8, decodeMs: 27.86, lossless: true },
+      { size: 43423, method: 2, encodeMs: 39.73, decodeMs: 27.73, lossless: true },
+      { size: 43423, method: 2, encodeMs: 224.85, decodeMs: 28.56, lossless: true },
+      { size: 43293, method: 3, encodeMs: 1262.37, decodeMs: 27.15, lossless: true },
+      { size: 19958, method: 4, encodeMs: 1329.06, decodeMs: 13.68, lossless: true },
     ],
   },
   {
@@ -63,12 +70,12 @@ const SAMPLES = [
     label: "Az tekrar",
     original: 82833,
     levels: [
-      { size: 82838, method: 0, encodeMs: 6.23, decodeMs: 0.0 },
-      { size: 61840, method: 2, encodeMs: 13.03, decodeMs: 22.8 },
-      { size: 61840, method: 2, encodeMs: 26.8, decodeMs: 22.97 },
-      { size: 61840, method: 2, encodeMs: 133.45, decodeMs: 23.57 },
-      { size: 61840, method: 2, encodeMs: 898.88, decodeMs: 22.68 },
-      { size: 61840, method: 2, encodeMs: 904.98, decodeMs: 25.97 },
+      { size: 82858, method: 0, encodeMs: 6.23, decodeMs: 0.0, lossless: true },
+      { size: 61860, method: 2, encodeMs: 13.03, decodeMs: 22.8, lossless: true },
+      { size: 61860, method: 2, encodeMs: 26.8, decodeMs: 22.97, lossless: true },
+      { size: 61860, method: 2, encodeMs: 133.45, decodeMs: 23.57, lossless: true },
+      { size: 61860, method: 2, encodeMs: 898.88, decodeMs: 22.68, lossless: true },
+      { size: 61860, method: 2, encodeMs: 904.98, decodeMs: 25.97, lossless: true },
     ],
   },
   {
@@ -76,12 +83,12 @@ const SAMPLES = [
     label: "Dengeli tekrar",
     original: 82833,
     levels: [
-      { size: 82838, method: 0, encodeMs: 4.93, decodeMs: 0.0 },
-      { size: 56204, method: 2, encodeMs: 11.68, decodeMs: 20.3 },
-      { size: 56204, method: 2, encodeMs: 24.61, decodeMs: 20.68 },
-      { size: 56204, method: 2, encodeMs: 132.94, decodeMs: 20.3 },
-      { size: 56204, method: 2, encodeMs: 807.84, decodeMs: 21.05 },
-      { size: 36659, method: 4, encodeMs: 816.58, decodeMs: 14.17 },
+      { size: 82858, method: 0, encodeMs: 4.93, decodeMs: 0.0, lossless: true },
+      { size: 56224, method: 2, encodeMs: 11.68, decodeMs: 20.3, lossless: true },
+      { size: 56224, method: 2, encodeMs: 24.61, decodeMs: 20.68, lossless: true },
+      { size: 56224, method: 2, encodeMs: 132.94, decodeMs: 20.3, lossless: true },
+      { size: 56224, method: 2, encodeMs: 807.84, decodeMs: 21.05, lossless: true },
+      { size: 36679, method: 4, encodeMs: 816.58, decodeMs: 14.17, lossless: true },
     ],
   },
   {
@@ -89,30 +96,29 @@ const SAMPLES = [
     label: "Yoğun tekrar",
     original: 82833,
     levels: [
-      { size: 68815, method: 1, encodeMs: 6.52, decodeMs: 5.48 },
-      { size: 41510, method: 2, encodeMs: 17.28, decodeMs: 26.51 },
-      { size: 41510, method: 2, encodeMs: 34.77, decodeMs: 26.26 },
-      { size: 41510, method: 2, encodeMs: 165.9, decodeMs: 25.64 },
-      { size: 41510, method: 2, encodeMs: 1108.18, decodeMs: 27.28 },
-      { size: 7041, method: 4, encodeMs: 1156.42, decodeMs: 5.11 },
+      { size: 68835, method: 1, encodeMs: 6.52, decodeMs: 5.48, lossless: true },
+      { size: 41530, method: 2, encodeMs: 17.28, decodeMs: 26.51, lossless: true },
+      { size: 41530, method: 2, encodeMs: 34.77, decodeMs: 26.26, lossless: true },
+      { size: 41530, method: 2, encodeMs: 165.9, decodeMs: 25.64, lossless: true },
+      { size: 41530, method: 2, encodeMs: 1108.18, decodeMs: 27.28, lossless: true },
+      { size: 7061, method: 4, encodeMs: 1156.42, decodeMs: 5.11, lossless: true },
     ],
   },
 ];
 
 /* ═══════════════════════════════════════════════════════════════
-   3. API KATMANI
-   Her iki uygulama da aynı sözleşmeyi izler:
-     compress(file: File|Blob, level: 1–6, signal) → Promise<Blob>  (.izkod baytları)
-     decompress(file: File|Blob, signal)           → Promise<Blob>  (CSV baytları)
-     compare(file: File|Blob, signal)              → Promise<{file, original, levels}>
-   Sunucu, algoritmanın süresini yanıt başlığında gönderir; httpApi bunu
-   Blob'un serverMs alanına koyar. Örnek modda serverMs yoktur.
-   Hata durumunda ApiError fırlatır; iptalde AbortError.
+   3. SUNUCU API'Sİ (app.py)
+     compress(file, level 1–6, signal) → Promise<Blob>    .izkod arşivinin baytları
+     decompress(file, signal)          → Promise<Blob>    özgün CSV'nin baytları
+     compare(file, signal)             → Promise<object>  { file, original, levels: [...] }
+   Sunucu, algoritmanın süresini yanıt başlığında gönderir (X-Sikistirma-Ms,
+   X-Acma-Ms); bu değer dönen Blob'un serverMs alanına konur.
+   Sunucu hatasında ApiError (sunucunun "hata" mesajıyla), iptalde AbortError fırlatır.
    ═══════════════════════════════════════════════════════════════ */
 
 class ApiError extends Error {}
 
-const httpApi = {
+const api = {
   async compress(file, level, signal) {
     const body = new FormData();
     body.append("file", file);
@@ -180,95 +186,6 @@ async function post(url, body, signal) {
   return response;
 }
 
-// Örnek katman: gerçek düzey 1 arşiv biçimini (IZK1 + 00 ham / 01 RLE)
-// tarayıcıda üretir. Bu arşivleri gerçek Python çözücüsü de açabilir.
-const mockApi = {
-  async compress(file, level, signal) {
-    const data = new Uint8Array(await file.arrayBuffer());
-    await simulatedDelay(estimateSeconds(level, data.length), signal);
-
-    const rle = rleEncode(data);
-    return rle.length < data.length
-      ? new Blob([new Uint8Array(ARCHIVE_MAGIC), new Uint8Array([1]), rle])
-      : new Blob([new Uint8Array(ARCHIVE_MAGIC), new Uint8Array([0]), data]);
-  },
-
-  async decompress(file, signal) {
-    const archive = new Uint8Array(await file.arrayBuffer());
-    await simulatedDelay(0.3, signal);
-
-    const method = readMethod(archive);
-    const payload = archive.subarray(5);
-    if (method === 0) return new Blob([payload], { type: "text/csv" });
-    if (method === 1) return new Blob([rleDecode(payload)], { type: "text/csv" });
-    throw new ApiError(
-      `${METHODS[method]} arşivleri örnek modda açılamaz; sunucu bağlantısı gerekir.`,
-    );
-  },
-
-  async compare() {
-    throw new ApiError("Altı düzey karşılaştırması için sunucu bağlantısı gerekir.");
-  },
-};
-
-const api = USE_MOCK ? mockApi : httpApi;
-
-function simulatedDelay(seconds, signal) {
-  const ms = Math.min(Math.max(seconds, 0.4), 2.5) * 1000;
-  return new Promise((resolve, reject) => {
-    const abort = () => {
-      clearTimeout(timer);
-      reject(new DOMException("İptal edildi", "AbortError"));
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", abort);
-      resolve();
-    }, ms);
-    if (signal?.aborted) abort();
-    else signal?.addEventListener("abort", abort, { once: true });
-  });
-}
-
-// algorithms/codecs/rle/rle.py ile aynı biçim: (tekrar, bayt) çiftleri, en fazla 255.
-function rleEncode(data) {
-  if (data.length === 0) return new Uint8Array(0);
-  const out = new Uint8Array(data.length * 2);
-  let length = 0;
-  let current = data[0];
-  let count = 1;
-  for (let i = 1; i < data.length; i++) {
-    if (data[i] === current && count < 255) {
-      count++;
-    } else {
-      out[length++] = count;
-      out[length++] = current;
-      current = data[i];
-      count = 1;
-    }
-  }
-  out[length++] = count;
-  out[length++] = current;
-  return out.slice(0, length);
-}
-
-function rleDecode(data) {
-  if (data.length === 0 || data.length % 2 !== 0) {
-    throw new ApiError("RLE verisi bozuk.");
-  }
-  let total = 0;
-  for (let i = 0; i < data.length; i += 2) {
-    if (data[i] === 0) throw new ApiError("RLE verisi bozuk.");
-    total += data[i];
-  }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (let i = 0; i < data.length; i += 2) {
-    out.fill(data[i + 1], offset, offset + data[i]);
-    offset += data[i];
-  }
-  return out;
-}
-
 /* ═══════════════════════════════════════════════════════════════
    4. YARDIMCILAR
    ═══════════════════════════════════════════════════════════════ */
@@ -303,22 +220,35 @@ function estimateSeconds(level, bytes) {
   return SECONDS_PER_MB[level] * (bytes / (1024 * 1024));
 }
 
-function hasMagic(bytes) {
-  return (
-    bytes.length >= 5 &&
-    ARCHIVE_MAGICS.some((magic) => magic.every((value, index) => bytes[index] === value))
-  );
+function startsWith(bytes, magic) {
+  return magic.every((value, index) => bytes[index] === value);
 }
 
-function readMethod(bytes) {
-  if (!hasMagic(bytes) || !(bytes[4] in METHODS)) {
-    throw new ApiError("Bu dosya geçerli bir İzKod arşivi değil.");
+// Arşiv başlığını algorithms/izkod/api.py ile aynı kurallarla denetler.
+// Döndürür: { version: 1 | 2, method, originalSize (IZK1'de null) }.
+// CRC32 yalnızca geri açılan veriyle doğrulanabilir; onu sunucu denetler.
+async function readArchiveHeader(blob) {
+  const bytes = new Uint8Array(await blob.slice(0, IZK2_HEADER_SIZE).arrayBuffer());
+  const invalid = new ApiError("Bu dosya geçerli bir İzKod arşivi değil.");
+
+  if (startsWith(bytes, IZK1_MAGIC)) {
+    if (bytes.length < IZK1_HEADER_SIZE || !(bytes[4] in METHODS)) throw invalid;
+    return { version: 1, method: bytes[4], originalSize: null };
   }
-  return bytes[4];
-}
+  if (!startsWith(bytes, IZK2_MAGIC)) throw invalid;
+  if (bytes.length < IZK2_HEADER_SIZE) throw new ApiError("Arşiv başlığı eksik; dosya bozuk olabilir.");
 
-async function methodOf(blob) {
-  return readMethod(new Uint8Array(await blob.slice(0, 5).arrayBuffer()));
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const method = view.getUint8(4);
+  const originalSize = view.getBigUint64(5); // big-endian
+  const payloadSize = view.getBigUint64(13);
+  if (!(method in METHODS) || originalSize > BigInt(MAX_CSV_BYTES)) {
+    throw new ApiError("Arşiv başlığı geçersiz.");
+  }
+  if (payloadSize !== BigInt(blob.size - IZK2_HEADER_SIZE)) {
+    throw new ApiError("Arşiv uzunluğu başlıkla uyuşmuyor; dosya eksik ya da bozuk olabilir.");
+  }
+  return { version: 2, method, originalSize: Number(originalSize) };
 }
 
 async function sameBytes(a, b) {
@@ -356,8 +286,13 @@ function showSize(element, bytes) {
   );
 }
 
-function replaceDownload(link, blob, filename) {
+function clearDownload(link) {
   if (link.href.startsWith("blob:")) URL.revokeObjectURL(link.href);
+  link.removeAttribute("href");
+}
+
+function replaceDownload(link, blob, filename) {
+  clearDownload(link);
   link.href = URL.createObjectURL(blob);
   link.download = filename;
 }
@@ -372,13 +307,33 @@ const state = {
   csvFile: null,
   sampleFile: null, // yüklü dosya bir örnekse adı
   level: 6,
-  archive: null, // { blob, name, source }
-  archiveFile: null,
+  archive: null, // { blob, name, source } — yalnızca kayıpsızlığı doğrulanmış arşiv
+  archiveFile: null, // { blob, name, header }
   originalFile: null,
   chartSample: SAMPLES[0].file,
-  userResult: null, 
+  userResult: null, // /compare yanıtı (yüklenen dosya için)
   busy: false,
+  compressJob: null, // çalışan sıkıştırma ya da karşılaştırma
+  decompressJob: null, // çalışan geri açma
+  csvRequest: null, // yüklenmekte olan örnek veri
+  archiveRequest: null, // başlığı okunmakta olan arşiv
 };
+
+/* ─── Çalışan işlemler ─────────────────────────────────────── */
+
+// İşlem sürerken girdisi (CSV, arşiv ya da özgün dosya) değişirse sonucu artık
+// ekrandaki dosyaya ait değildir. İşlem durdurulur; karşılaştırmada sunucu da
+// kalan düzeyleri hesaplamayı bırakır. Kullanıcı iptal etmediği için
+// "iptal edildi" mesajı gösterilmez, sonuç sessizce atılır.
+function newJob() {
+  return { controller: new AbortController(), superseded: false };
+}
+
+function supersede(job) {
+  if (!job) return;
+  job.superseded = true;
+  job.controller.abort();
+}
 
 /* ─── Tema ──────────────────────────────────────────────────── */
 
@@ -479,10 +434,13 @@ function validateCsv(file, count = 1) {
 }
 
 function setCsvFile(file, { count = 1, sample = null } = {}) {
+  state.csvRequest = null; // son seçim geçerlidir; yüklenmekte olan örnek veri atılır
   const error = file ? validateCsv(file, count) : "";
   showMessage($("#csv-error"), error);
   if (error) return;
 
+  supersede(state.compressJob);
+  resetCompressResults();
   state.csvFile = file;
   state.sampleFile = sample;
   const chip = $("#csv-file");
@@ -496,15 +454,38 @@ function setCsvFile(file, { count = 1, sample = null } = {}) {
   updateCompressControls();
 }
 
+// Önceki dosyanın sonuçları, indirme bağlantısı ve karşılaştırması yeni
+// dosyaya aitmiş gibi görünmesin.
+function resetCompressResults() {
+  const root = $("#run-result");
+  state.archive = null;
+  clearDownload($("[data-download]", root));
+  root.hidden = true;
+  $("#run-empty").hidden = false;
+  showMessage($("#compress-error"), "");
+
+  if (state.userResult) {
+    state.userResult = null;
+    $("#user-dataset").hidden = true;
+    if (state.chartSample === USER_RESULT) state.chartSample = SAMPLES[0].file;
+    renderChart();
+  }
+}
+
 async function loadSample(sample, button) {
+  const request = {};
+  state.csvRequest = request;
   button.disabled = true;
   showMessage($("#csv-error"), "");
   try {
     const response = await fetch(`/ornek-veri/${sample.file}`);
     if (!response.ok) throw new Error();
     const blob = await response.blob();
+    // Bu arada başka bir dosya ya da örnek seçildiyse o geçerlidir.
+    if (state.csvRequest !== request) return;
     setCsvFile(new File([blob], sample.file, { type: "text/csv" }), { sample: sample.file });
   } catch {
+    if (state.csvRequest !== request) return;
     showMessage(
       $("#csv-error"),
       "Örnek veri yüklenemedi. Arayüzü sunucuyla açın: proje kökünde “python app.py”.",
@@ -545,10 +526,22 @@ function updateCompressControls() {
   const file = state.csvFile;
   const button = $("#compress-button");
   button.disabled = !file || state.busy;
-  $("#compare-button").disabled = !file || state.busy || file.size > MAX_COMPARE_BYTES;
+  const tooBigToCompare = Boolean(file) && file.size > MAX_COMPARE_BYTES;
+  $("#compare-button").disabled = !file || state.busy || tooBigToCompare;
   $("#compress-hint").textContent = file
     ? `${levelLabel(state.level)} ile sıkıştırılacak.`
     : "Önce bir CSV dosyası seçin.";
+
+  // Karşılaştırma düğmesinin neden kapalı olduğunu açıkla.
+  let compareHint = "";
+  if (tooBigToCompare) {
+    const minutes = Math.ceil(LEVELS.reduce((sum, { level }) => sum + estimateSeconds(level, file.size), 0) / 60);
+    compareHint =
+      `6 düzey karşılaştırması en fazla ${formatSize(MAX_COMPARE_BYTES)} dosyalarda yapılabilir. ` +
+      `Altı düzey sırayla çalıştığı için bu dosyada yaklaşık ${minutes} dakika sürerdi. ` +
+      "Tek bir düzeyle sıkıştırmayı kullanabilirsiniz.";
+  }
+  showMessage($("#compare-hint"), compareHint);
 
   const slow = file && state.level >= 5 && file.size > SLOW_WARNING_BYTES;
   const seconds = file ? estimateSeconds(state.level, file.size) : 0;
@@ -609,7 +602,9 @@ async function runCompress() {
   const level = state.level;
   if (!file || state.busy) return;
 
-  const controller = new AbortController();
+  const job = newJob();
+  const { signal } = job.controller;
+  state.compressJob = job;
   state.busy = true;
   updateCompressControls();
   showMessage($("#compress-error"), "");
@@ -617,30 +612,35 @@ async function runCompress() {
     $("#compress-progress"),
     "Sıkıştırılıyor…",
     estimateSeconds(level, file.size),
-    () => controller.abort(),
+    () => job.controller.abort(),
   );
 
   try {
     let started = performance.now();
-    const archive = await api.compress(file, level, controller.signal);
-    // Sunucunun ölçtüğü algoritma süresi; örnek modda tarayıcıdaki toplam süre.
+    const archive = await api.compress(file, level, signal);
+    // Sunucunun ölçtüğü algoritma süresi; başlık yoksa tarayıcıdaki toplam süre.
     const encodeMs = archive.serverMs ?? performance.now() - started;
 
     // Kayıpsızlık denetimi: arşivi hemen geri açıp özgün dosyayla karşılaştır.
     started = performance.now();
-    const restored = await api.decompress(archive, controller.signal);
+    const restored = await api.decompress(archive, signal);
     const decodeMs = restored.serverMs ?? performance.now() - started;
     const lossless = await sameBytes(file, restored);
+    const header = await readArchiveHeader(archive);
+    signal.throwIfAborted();
 
+    // Doğrulanamayan arşiv indirilemez ve geri açma sekmesine aktarılamaz.
     const name = `${baseName(file.name, ".csv")}.izkod`;
-    state.archive = { blob: archive, name, source: file };
-    renderRunResult({ file, archive, level, encodeMs, decodeMs, lossless, method: await methodOf(archive) });
+    state.archive = lossless ? { blob: archive, name, source: file } : null;
+    renderRunResult({ file, archive, level, encodeMs, decodeMs, lossless, header });
   } catch (error) {
+    if (job.superseded) return;
     const message =
       error.name === "AbortError" ? "Sıkıştırma iptal edildi." : error.message || "Beklenmeyen bir hata oluştu.";
     showMessage($("#compress-error"), message);
     if (!(error instanceof ApiError) && error.name !== "AbortError") console.error(error);
   } finally {
+    if (state.compressJob === job) state.compressJob = null;
     stop();
     state.busy = false;
     updateCompressControls();
@@ -651,7 +651,9 @@ async function runCompare() {
   const file = state.csvFile;
   if (!file || state.busy) return;
 
-  const controller = new AbortController();
+  const job = newJob();
+  const { signal } = job.controller;
+  state.compressJob = job;
   state.busy = true;
   updateCompressControls();
   showMessage($("#compress-error"), "");
@@ -660,27 +662,31 @@ async function runCompare() {
     $("#compress-progress"),
     "Altı düzey ölçülüyor…",
     estimate,
-    () => controller.abort(),
+    () => job.controller.abort(),
   );
 
   try {
-    state.userResult = await api.compare(file, controller.signal);
+    const result = await api.compare(file, signal);
+    signal.throwIfAborted();
+    state.userResult = result;
     $("#user-dataset").hidden = false;
     setChartSample(USER_RESULT);
     $(".comparison").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
+    if (job.superseded) return;
     const message =
       error.name === "AbortError" ? "Karşılaştırma iptal edildi." : error.message || "Beklenmeyen bir hata oluştu.";
     showMessage($("#compress-error"), message);
     if (!(error instanceof ApiError) && error.name !== "AbortError") console.error(error);
   } finally {
+    if (state.compressJob === job) state.compressJob = null;
     stop();
     state.busy = false;
     updateCompressControls();
   }
 }
 
-function renderRunResult({ file, archive, level, encodeMs, decodeMs, lossless, method }) {
+function renderRunResult({ file, archive, level, encodeMs, decodeMs, lossless, header }) {
   const root = $("#run-result");
   const stat = (key) => $(`[data-stat="${key}"]`, root);
 
@@ -689,18 +695,24 @@ function renderRunResult({ file, archive, level, encodeMs, decodeMs, lossless, m
   stat("change").textContent = formatChange(archive.size, file.size);
   stat("encode").textContent = formatDuration(encodeMs);
   stat("decode").textContent = formatDuration(decodeMs);
-  stat("method").innerHTML = "";
-  stat("method").append(METHODS[method], Object.assign(document.createElement("small"), {
-    textContent: `${levelLabel(level)} · bayt 5 = ${method.toString(16).padStart(2, "0")}`,
-  }));
+  stat("method").replaceChildren(
+    METHODS[header.method],
+    Object.assign(document.createElement("small"), {
+      textContent: `${levelLabel(level)} · IZK${header.version}`,
+    }),
+  );
 
   setStatus(
     $("[data-verify]", root),
     lossless ? "good" : "critical",
     lossless ? "Kayıpsız doğrulandı" : "Geri açılan veri özgün dosyayla eşleşmiyor",
   );
-  replaceDownload($("[data-download]", root), archive, state.archive.name);
-  $("[data-mock-note]", root).hidden = !USE_MOCK;
+
+  const download = $("[data-download]", root);
+  if (lossless) replaceDownload(download, archive, state.archive.name);
+  else clearDownload(download);
+  $("[data-actions]", root).hidden = !lossless;
+  $("[data-blocked]", root).hidden = lossless;
 
   root.hidden = false;
   $("#run-empty").hidden = true;
@@ -728,9 +740,21 @@ function initDecompress() {
   $("#decompress-button").addEventListener("click", runDecompress);
 }
 
+// Yeni arşiv ya da özgün dosya seçilince önceki geri açma sonucu ve indirme
+// bağlantısı geçersiz olur.
+function resetDecompressResults() {
+  const root = $("#decompress-result");
+  clearDownload($("[data-download]", root));
+  root.hidden = true;
+  showMessage($("#decompress-error"), "");
+}
+
 async function setArchiveFile(blob, name) {
+  const request = {};
+  state.archiveRequest = request;
+  supersede(state.decompressJob);
   showMessage($("#archive-error"), "");
-  $("#decompress-result").hidden = true;
+  resetDecompressResults();
   state.archiveFile = null;
 
   const chip = $("#archive-file");
@@ -745,16 +769,23 @@ async function setArchiveFile(blob, name) {
     if (!name.toLowerCase().endsWith(".izkod")) {
       throw new ApiError("Yalnızca .izkod uzantılı arşivler kabul edilir.");
     }
-    const method = await methodOf(blob);
-    state.archiveFile = { blob, name, method };
-    $("[data-meta]", chip).textContent = `${formatSize(blob.size)} · yöntem: ${METHODS[method]}`;
+    const header = await readArchiveHeader(blob);
+    if (state.archiveRequest !== request) return; // bu arada başka arşiv seçildi
+    state.archiveFile = { blob, name, header };
+    const details = [formatSize(blob.size), `IZK${header.version}`, `yöntem: ${METHODS[header.method]}`];
+    if (header.originalSize !== null) details.push(`açılınca ${formatSize(header.originalSize)}`);
+    else details.push("eski biçim");
+    $("[data-meta]", chip).textContent = details.join(" · ");
   } catch (error) {
+    if (state.archiveRequest !== request) return;
     showMessage($("#archive-error"), error.message);
   }
   updateDecompressControls();
 }
 
 function setOriginalFile(file) {
+  supersede(state.decompressJob);
+  resetDecompressResults();
   state.originalFile = file;
   $("#original-name").textContent = file ? `${file.name} · ${formatSize(file.size)}` : "";
 }
@@ -766,46 +797,52 @@ function updateDecompressControls() {
 async function runDecompress() {
   const archive = state.archiveFile;
   if (!archive || state.busy) return;
+  const original = state.originalFile;
 
-  const controller = new AbortController();
+  const job = newJob();
+  const { signal } = job.controller;
+  state.decompressJob = job;
   state.busy = true;
   updateDecompressControls();
   showMessage($("#decompress-error"), "");
   $("#decompress-result").hidden = true;
-  const stop = startProgress($("#decompress-progress"), "Geri açılıyor…", 0.5, () => controller.abort());
+  const stop = startProgress($("#decompress-progress"), "Geri açılıyor…", 0.5, () => job.controller.abort());
 
   try {
     const started = performance.now();
-    const restored = await api.decompress(archive.blob, controller.signal);
+    const restored = await api.decompress(archive.blob, signal);
     const decodeMs = restored.serverMs ?? performance.now() - started;
+    const lossless = original ? await sameBytes(original, restored) : null;
+    signal.throwIfAborted();
 
     const root = $("#decompress-result");
     const stat = (key) => $(`[data-stat="${key}"]`, root);
     showSize(stat("archive"), archive.blob.size);
     showSize(stat("restored"), restored.size);
     stat("decode").textContent = formatDuration(decodeMs);
-    stat("method").textContent = METHODS[archive.method];
+    stat("method").textContent = `${METHODS[archive.header.method]} · IZK${archive.header.version}`;
 
     const verify = $("[data-verify]", root);
-    if (state.originalFile) {
-      const lossless = await sameBytes(state.originalFile, restored);
+    if (lossless === null) {
+      setStatus(verify, "neutral", "Karşılaştırma için özgün CSV seçilmedi");
+    } else {
       setStatus(
         verify,
         lossless ? "good" : "critical",
         lossless ? "Kayıpsız doğrulandı" : "Özgün CSV ile eşleşmiyor",
       );
-    } else {
-      setStatus(verify, "neutral", "Karşılaştırma için özgün CSV seçilmedi");
     }
 
     replaceDownload($("[data-download]", root), restored, `${baseName(archive.name, ".izkod")}.csv`);
     root.hidden = false;
   } catch (error) {
+    if (job.superseded) return;
     const message =
       error.name === "AbortError" ? "Geri açma iptal edildi." : error.message || "Beklenmeyen bir hata oluştu.";
     showMessage($("#decompress-error"), message);
     if (!(error instanceof ApiError) && error.name !== "AbortError") console.error(error);
   } finally {
+    if (state.decompressJob === job) state.decompressJob = null;
     stop();
     state.busy = false;
     updateDecompressControls();
@@ -824,7 +861,8 @@ function initChart() {
     button.addEventListener("click", () => setChartSample(sample.file));
     group.append(button);
   }
-    // Yüklenen dosyanın sekmesi: ilk karşılaştırmadan sonra görünür.
+
+  // Yüklenen dosyanın sekmesi: ilk karşılaştırmadan sonra görünür.
   const userButton = document.createElement("button");
   userButton.type = "button";
   userButton.id = "user-dataset";
@@ -844,9 +882,10 @@ function setChartSample(file) {
 
 function renderChart() {
   const isUser = state.chartSample === USER_RESULT;
-  const sample = isUser ? state.userResult : SAMPLES.find((item) => item.file === state.chartSample);  document.querySelectorAll("#chart-datasets button").forEach((button) => {
+  const sample = isUser ? state.userResult : SAMPLES.find((item) => item.file === state.chartSample);
+  document.querySelectorAll("#chart-datasets button").forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.file === state.chartSample));
-    });
+  });
   const source = isUser ? "Yüklediğiniz dosyanın ölçümü" : "Örnek sonuçlar";
   $("#chart-subtitle").textContent = `${source} · ${sample.file} · özgün ${formatBytes(sample.original)}`;
 
@@ -882,21 +921,35 @@ function renderChart() {
     chart.append(row);
 
     const tr = document.createElement("tr");
-    for (const [value, numeric] of [
-      [levelLabel(level), false],
-      [integerFormat.format(result.size), true],
-      [change, true],
-      [METHODS[result.method], false],
-      [formatDuration(result.encodeMs), true],
-      [formatDuration(result.decodeMs), true],
+    for (const [value, className] of [
+      [levelLabel(level), ""],
+      [integerFormat.format(result.size), "num"],
+      [change, "num"],
+      [METHODS[result.method], ""],
+      [formatDuration(result.encodeMs), "num"],
+      [formatDuration(result.decodeMs), "num"],
+      [losslessLabel(result.lossless), losslessClass(result.lossless)],
     ]) {
       const td = document.createElement("td");
       td.textContent = value;
-      if (numeric) td.className = "num";
+      if (className) td.className = className;
       tr.append(td);
     }
     table.append(tr);
   });
+}
+
+// Simge ve metin birlikte: durum yalnızca renkle anlatılmaz.
+function losslessLabel(lossless) {
+  if (lossless === true) return "✓ Evet";
+  if (lossless === false) return "✕ Hayır";
+  return "—";
+}
+
+function losslessClass(lossless) {
+  if (lossless === true) return "cell-good";
+  if (lossless === false) return "cell-bad";
+  return "";
 }
 
 function attachTooltip(row, sample, result, level) {
@@ -912,6 +965,7 @@ function attachTooltip(row, sample, result, level) {
       ["Yöntem", METHODS[result.method]],
       ["Sıkıştırma", formatDuration(result.encodeMs)],
       ["Geri açma", formatDuration(result.decodeMs)],
+      ["Kayıpsızlık", losslessLabel(result.lossless)],
     ]) {
       list.append(
         Object.assign(document.createElement("dt"), { textContent: term }),
@@ -940,7 +994,6 @@ function attachTooltip(row, sample, result, level) {
    6. BAŞLAT
    ═══════════════════════════════════════════════════════════════ */
 
-$("#mode-badge").hidden = !USE_MOCK;
 initTheme();
 initTabs();
 initCsvPicker();

@@ -158,16 +158,6 @@ button, input, select { font: inherit; color: inherit; }
 
 .header-actions { display: flex; align-items: center; gap: 10px; }
 
-.mode-badge {
-  padding: 3px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border-strong);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
 .icon-button {
   display: grid;
   place-items: center;
@@ -488,15 +478,6 @@ button, input, select { font: inherit; color: inherit; }
 .status-neutral { background: var(--surface-2); color: var(--text-secondary); }
 .status-neutral::before { content: "–"; }
 
-.note {
-  padding: 10px 14px;
-  border-left: 3px solid var(--border-strong);
-  background: var(--surface-2);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
 /* ─── İstatistikler ────────────────────────────────────────── */
 
 .stat-grid {
@@ -627,12 +608,17 @@ button, input, select { font: inherit; color: inherit; }
   font-weight: 600;
   cursor: pointer;
 }
+/* Grid öğeleri varsayılan olarak içeriklerinden dar olamaz; geniş tablo kartı
+   genişletmesin, kendi kutusunda kaysın. */
+.card > *, .comparison > * { min-width: 0; }
 .table-scroll { overflow-x: auto; margin-top: 10px; }
 
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { padding: 7px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
 th { color: var(--text-secondary); font-weight: 600; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+td.cell-good { color: var(--good); font-weight: 600; }
+td.cell-bad { color: var(--critical); font-weight: 600; }
 
 /* ─── Alt bilgi ────────────────────────────────────────────── */
 
