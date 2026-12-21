@@ -28,8 +28,10 @@ const LEVELS = [
   { level: 6, name: "Maksimum", desc: "Tekrar eden sütun değerlerini sözlükle kodlar; en güçlü ve en yavaş düzey." },
 ];
 
-// Arşivin 5. baytı (indeks 4) saklama yöntemini belirtir.
+// Arşivin 5. baytı (indeks 4) saklama yöntemini belirtir; IZK1 ve IZK2'de aynı yerdedir.
+// Örnek mod IZK1 üretir; sunucu (algorithms/izkod/api.py) IZK2 üretir, ikisini de açar.
 const ARCHIVE_MAGIC = [0x49, 0x5a, 0x4b, 0x31]; // "IZK1"
+const ARCHIVE_MAGICS = [ARCHIVE_MAGIC, [0x49, 0x5a, 0x4b, 0x32]]; // "IZK1", "IZK2"
 const METHODS = {
   0: "Ham",
   1: "RLE",
@@ -102,6 +104,9 @@ const SAMPLES = [
    Her iki uygulama da aynı sözleşmeyi izler:
      compress(file: File|Blob, level: 1–6, signal) → Promise<Blob>  (.izkod baytları)
      decompress(file: File|Blob, signal)           → Promise<Blob>  (CSV baytları)
+     compare(file: File|Blob, signal)              → Promise<{file, original, levels}>
+   Sunucu, algoritmanın süresini yanıt başlığında gönderir; httpApi bunu
+   Blob'un serverMs alanına koyar. Örnek modda serverMs yoktur.
    Hata durumunda ApiError fırlatır; iptalde AbortError.
    ═══════════════════════════════════════════════════════════════ */
 
@@ -112,24 +117,44 @@ const httpApi = {
     const body = new FormData();
     body.append("file", file);
     body.append("level", String(level));
-    return postForBlob("/compress", body, signal);
+    return postForBlob("/compress", body, signal, "X-Sikistirma-Ms");
   },
 
   async decompress(file, signal) {
     const body = new FormData();
     body.append("file", file);
-    return postForBlob("/decompress", body, signal);
+    return postForBlob("/decompress", body, signal, "X-Acma-Ms");
   },
 
-    async compare(file, signal) {
+  async compare(file, signal) {
+    // İş kimliği: iptal edilince sunucu kalan düzeyleri hesaplamayı bıraksın.
+    const job = newJobId();
     const body = new FormData();
     body.append("file", file);
-    return postForJson("/compare", body, signal);
+    body.append("job", job);
+    const cancelOnServer = () => {
+      fetch(`/compare/${job}/iptal`, { method: "POST", keepalive: true }).catch(() => {});
+    };
+    signal?.addEventListener("abort", cancelOnServer, { once: true });
+    try {
+      return await postForJson("/compare", body, signal);
+    } finally {
+      signal?.removeEventListener("abort", cancelOnServer);
+    }
   },
 };
 
-async function postForBlob(url, body, signal) {
-  return (await post(url, body, signal)).blob();
+function newJobId() {
+  // randomUUID yalnızca güvenli bağlamda (localhost, https) vardır.
+  return crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+async function postForBlob(url, body, signal, timingHeader) {
+  const response = await post(url, body, signal);
+  const blob = await response.blob();
+  const serverMs = Number.parseFloat(response.headers.get(timingHeader) ?? "");
+  if (Number.isFinite(serverMs)) blob.serverMs = serverMs;
+  return blob;
 }
 
 async function postForJson(url, body, signal) {
@@ -181,7 +206,7 @@ const mockApi = {
     );
   },
 
-    async compare() {
+  async compare() {
     throw new ApiError("Altı düzey karşılaştırması için sunucu bağlantısı gerekir.");
   },
 };
@@ -279,7 +304,10 @@ function estimateSeconds(level, bytes) {
 }
 
 function hasMagic(bytes) {
-  return bytes.length >= 5 && ARCHIVE_MAGIC.every((value, index) => bytes[index] === value);
+  return (
+    bytes.length >= 5 &&
+    ARCHIVE_MAGICS.some((magic) => magic.every((value, index) => bytes[index] === value))
+  );
 }
 
 function readMethod(bytes) {
@@ -595,12 +623,13 @@ async function runCompress() {
   try {
     let started = performance.now();
     const archive = await api.compress(file, level, controller.signal);
-    const encodeMs = performance.now() - started;
+    // Sunucunun ölçtüğü algoritma süresi; örnek modda tarayıcıdaki toplam süre.
+    const encodeMs = archive.serverMs ?? performance.now() - started;
 
     // Kayıpsızlık denetimi: arşivi hemen geri açıp özgün dosyayla karşılaştır.
     started = performance.now();
     const restored = await api.decompress(archive, controller.signal);
-    const decodeMs = performance.now() - started;
+    const decodeMs = restored.serverMs ?? performance.now() - started;
     const lossless = await sameBytes(file, restored);
 
     const name = `${baseName(file.name, ".csv")}.izkod`;
@@ -748,7 +777,7 @@ async function runDecompress() {
   try {
     const started = performance.now();
     const restored = await api.decompress(archive.blob, controller.signal);
-    const decodeMs = performance.now() - started;
+    const decodeMs = restored.serverMs ?? performance.now() - started;
 
     const root = $("#decompress-result");
     const stat = (key) => $(`[data-stat="${key}"]`, root);
