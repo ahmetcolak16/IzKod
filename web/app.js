@@ -313,7 +313,27 @@ const state = {
   chartSample: SAMPLES[0].file,
   userResult: null, // /compare yanıtı (yüklenen dosya için)
   busy: false,
+  compressJob: null, // çalışan sıkıştırma ya da karşılaştırma
+  decompressJob: null, // çalışan geri açma
+  csvRequest: null, // yüklenmekte olan örnek veri
+  archiveRequest: null, // başlığı okunmakta olan arşiv
 };
+
+/* ─── Çalışan işlemler ─────────────────────────────────────── */
+
+// İşlem sürerken girdisi (CSV, arşiv ya da özgün dosya) değişirse sonucu artık
+// ekrandaki dosyaya ait değildir. İşlem durdurulur; karşılaştırmada sunucu da
+// kalan düzeyleri hesaplamayı bırakır. Kullanıcı iptal etmediği için
+// "iptal edildi" mesajı gösterilmez, sonuç sessizce atılır.
+function newJob() {
+  return { controller: new AbortController(), superseded: false };
+}
+
+function supersede(job) {
+  if (!job) return;
+  job.superseded = true;
+  job.controller.abort();
+}
 
 /* ─── Tema ──────────────────────────────────────────────────── */
 
@@ -414,10 +434,12 @@ function validateCsv(file, count = 1) {
 }
 
 function setCsvFile(file, { count = 1, sample = null } = {}) {
+  state.csvRequest = null; // son seçim geçerlidir; yüklenmekte olan örnek veri atılır
   const error = file ? validateCsv(file, count) : "";
   showMessage($("#csv-error"), error);
   if (error) return;
 
+  supersede(state.compressJob);
   resetCompressResults();
   state.csvFile = file;
   state.sampleFile = sample;
@@ -451,14 +473,19 @@ function resetCompressResults() {
 }
 
 async function loadSample(sample, button) {
+  const request = {};
+  state.csvRequest = request;
   button.disabled = true;
   showMessage($("#csv-error"), "");
   try {
     const response = await fetch(`/ornek-veri/${sample.file}`);
     if (!response.ok) throw new Error();
     const blob = await response.blob();
+    // Bu arada başka bir dosya ya da örnek seçildiyse o geçerlidir.
+    if (state.csvRequest !== request) return;
     setCsvFile(new File([blob], sample.file, { type: "text/csv" }), { sample: sample.file });
   } catch {
+    if (state.csvRequest !== request) return;
     showMessage(
       $("#csv-error"),
       "Örnek veri yüklenemedi. Arayüzü sunucuyla açın: proje kökünde “python app.py”.",
@@ -575,7 +602,9 @@ async function runCompress() {
   const level = state.level;
   if (!file || state.busy) return;
 
-  const controller = new AbortController();
+  const job = newJob();
+  const { signal } = job.controller;
+  state.compressJob = job;
   state.busy = true;
   updateCompressControls();
   showMessage($("#compress-error"), "");
@@ -583,32 +612,35 @@ async function runCompress() {
     $("#compress-progress"),
     "Sıkıştırılıyor…",
     estimateSeconds(level, file.size),
-    () => controller.abort(),
+    () => job.controller.abort(),
   );
 
   try {
     let started = performance.now();
-    const archive = await api.compress(file, level, controller.signal);
+    const archive = await api.compress(file, level, signal);
     // Sunucunun ölçtüğü algoritma süresi; başlık yoksa tarayıcıdaki toplam süre.
     const encodeMs = archive.serverMs ?? performance.now() - started;
 
     // Kayıpsızlık denetimi: arşivi hemen geri açıp özgün dosyayla karşılaştır.
     started = performance.now();
-    const restored = await api.decompress(archive, controller.signal);
+    const restored = await api.decompress(archive, signal);
     const decodeMs = restored.serverMs ?? performance.now() - started;
     const lossless = await sameBytes(file, restored);
     const header = await readArchiveHeader(archive);
+    signal.throwIfAborted();
 
     // Doğrulanamayan arşiv indirilemez ve geri açma sekmesine aktarılamaz.
     const name = `${baseName(file.name, ".csv")}.izkod`;
     state.archive = lossless ? { blob: archive, name, source: file } : null;
     renderRunResult({ file, archive, level, encodeMs, decodeMs, lossless, header });
   } catch (error) {
+    if (job.superseded) return;
     const message =
       error.name === "AbortError" ? "Sıkıştırma iptal edildi." : error.message || "Beklenmeyen bir hata oluştu.";
     showMessage($("#compress-error"), message);
     if (!(error instanceof ApiError) && error.name !== "AbortError") console.error(error);
   } finally {
+    if (state.compressJob === job) state.compressJob = null;
     stop();
     state.busy = false;
     updateCompressControls();
@@ -619,7 +651,9 @@ async function runCompare() {
   const file = state.csvFile;
   if (!file || state.busy) return;
 
-  const controller = new AbortController();
+  const job = newJob();
+  const { signal } = job.controller;
+  state.compressJob = job;
   state.busy = true;
   updateCompressControls();
   showMessage($("#compress-error"), "");
@@ -628,20 +662,24 @@ async function runCompare() {
     $("#compress-progress"),
     "Altı düzey ölçülüyor…",
     estimate,
-    () => controller.abort(),
+    () => job.controller.abort(),
   );
 
   try {
-    state.userResult = await api.compare(file, controller.signal);
+    const result = await api.compare(file, signal);
+    signal.throwIfAborted();
+    state.userResult = result;
     $("#user-dataset").hidden = false;
     setChartSample(USER_RESULT);
     $(".comparison").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
+    if (job.superseded) return;
     const message =
       error.name === "AbortError" ? "Karşılaştırma iptal edildi." : error.message || "Beklenmeyen bir hata oluştu.";
     showMessage($("#compress-error"), message);
     if (!(error instanceof ApiError) && error.name !== "AbortError") console.error(error);
   } finally {
+    if (state.compressJob === job) state.compressJob = null;
     stop();
     state.busy = false;
     updateCompressControls();
@@ -712,6 +750,9 @@ function resetDecompressResults() {
 }
 
 async function setArchiveFile(blob, name) {
+  const request = {};
+  state.archiveRequest = request;
+  supersede(state.decompressJob);
   showMessage($("#archive-error"), "");
   resetDecompressResults();
   state.archiveFile = null;
@@ -729,18 +770,21 @@ async function setArchiveFile(blob, name) {
       throw new ApiError("Yalnızca .izkod uzantılı arşivler kabul edilir.");
     }
     const header = await readArchiveHeader(blob);
+    if (state.archiveRequest !== request) return; // bu arada başka arşiv seçildi
     state.archiveFile = { blob, name, header };
     const details = [formatSize(blob.size), `IZK${header.version}`, `yöntem: ${METHODS[header.method]}`];
     if (header.originalSize !== null) details.push(`açılınca ${formatSize(header.originalSize)}`);
     else details.push("eski biçim");
     $("[data-meta]", chip).textContent = details.join(" · ");
   } catch (error) {
+    if (state.archiveRequest !== request) return;
     showMessage($("#archive-error"), error.message);
   }
   updateDecompressControls();
 }
 
 function setOriginalFile(file) {
+  supersede(state.decompressJob);
   resetDecompressResults();
   state.originalFile = file;
   $("#original-name").textContent = file ? `${file.name} · ${formatSize(file.size)}` : "";
@@ -753,18 +797,23 @@ function updateDecompressControls() {
 async function runDecompress() {
   const archive = state.archiveFile;
   if (!archive || state.busy) return;
+  const original = state.originalFile;
 
-  const controller = new AbortController();
+  const job = newJob();
+  const { signal } = job.controller;
+  state.decompressJob = job;
   state.busy = true;
   updateDecompressControls();
   showMessage($("#decompress-error"), "");
   $("#decompress-result").hidden = true;
-  const stop = startProgress($("#decompress-progress"), "Geri açılıyor…", 0.5, () => controller.abort());
+  const stop = startProgress($("#decompress-progress"), "Geri açılıyor…", 0.5, () => job.controller.abort());
 
   try {
     const started = performance.now();
-    const restored = await api.decompress(archive.blob, controller.signal);
+    const restored = await api.decompress(archive.blob, signal);
     const decodeMs = restored.serverMs ?? performance.now() - started;
+    const lossless = original ? await sameBytes(original, restored) : null;
+    signal.throwIfAborted();
 
     const root = $("#decompress-result");
     const stat = (key) => $(`[data-stat="${key}"]`, root);
@@ -774,25 +823,26 @@ async function runDecompress() {
     stat("method").textContent = `${METHODS[archive.header.method]} · IZK${archive.header.version}`;
 
     const verify = $("[data-verify]", root);
-    if (state.originalFile) {
-      const lossless = await sameBytes(state.originalFile, restored);
+    if (lossless === null) {
+      setStatus(verify, "neutral", "Karşılaştırma için özgün CSV seçilmedi");
+    } else {
       setStatus(
         verify,
         lossless ? "good" : "critical",
         lossless ? "Kayıpsız doğrulandı" : "Özgün CSV ile eşleşmiyor",
       );
-    } else {
-      setStatus(verify, "neutral", "Karşılaştırma için özgün CSV seçilmedi");
     }
 
     replaceDownload($("[data-download]", root), restored, `${baseName(archive.name, ".izkod")}.csv`);
     root.hidden = false;
   } catch (error) {
+    if (job.superseded) return;
     const message =
       error.name === "AbortError" ? "Geri açma iptal edildi." : error.message || "Beklenmeyen bir hata oluştu.";
     showMessage($("#decompress-error"), message);
     if (!(error instanceof ApiError) && error.name !== "AbortError") console.error(error);
   } finally {
+    if (state.decompressJob === job) state.decompressJob = null;
     stop();
     state.busy = false;
     updateDecompressControls();

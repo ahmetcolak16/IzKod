@@ -72,6 +72,7 @@ Arayüzde şunları yapabilirsiniz:
 - Altı düzeyden birini seçip sıkıştırmak ve `.izkod` arşivini indirmek. Arşiv, indirilmeden önce geri açılıp özgün dosyayla karşılaştırılır; eşleşmezse indirme engellenir.
 - Bir arşivi geri açıp CSV'yi indirmek, isteğe bağlı olarak özgün dosyayla karşılaştırmak
 - Yüklenen dosyayı altı düzeyin hepsinde ölçmek (en fazla 2 MB) ve sonuçları grafik ile tabloda görmek; karşılaştırma iptal edilirse sunucu kalan düzeyleri hesaplamaz
+- İşlem sürerken dosya değiştirilirse işlem durdurulur; eski dosyanın sonucu yeni dosyanınmış gibi ekrana gelmez
 
 ### Komut satırından karşılaştırma
 
