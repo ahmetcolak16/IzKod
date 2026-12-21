@@ -1,4 +1,9 @@
 """İzKod web uygulaması.
+
+`web/` klasöründeki arayüzü sunar ve algorithms/izkod/api.py'yi HTTP üzerinden
+kullanıma açar. Proje kökünden çalıştırın:
+
+    python app.py
 """
 
 import io
