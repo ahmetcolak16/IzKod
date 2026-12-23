@@ -368,7 +368,7 @@ button, input, select { font: inherit; color: inherit; }
 .level-option input { position: absolute; opacity: 0; pointer-events: none; }
 
 .level-number {
-  grid-row: span 3;
+  grid-row: span 2;
   display: grid;
   place-items: center;
   width: 32px; height: 32px;
@@ -380,7 +380,6 @@ button, input, select { font: inherit; color: inherit; }
 
 .level-name { font-weight: 650; }
 .level-desc { color: var(--text-secondary); font-size: 13px; line-height: 1.45; }
-.level-speed { color: var(--text-muted); font-size: 12px; margin-top: 2px; }
 
 /* ─── Düğmeler ─────────────────────────────────────────────── */
 
@@ -437,10 +436,14 @@ button, input, select { font: inherit; color: inherit; }
 }
 .progress-bar {
   height: 100%;
-  width: 0;
+  width: 35%;
   border-radius: 999px;
   background: var(--accent);
-  transition: width 0.2s linear;
+  animation: waiting 1.2s ease-in-out infinite alternate;
+}
+@keyframes waiting { to { transform: translateX(185%); } }
+@media (prefers-reduced-motion: reduce) {
+  .progress-bar { animation: none; }
 }
 .progress-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .progress-text { color: var(--text-secondary); font-size: 14px; font-variant-numeric: tabular-nums; }

@@ -100,6 +100,8 @@
         <h2 class="section-title" id="results-title">Sonuçlar</h2>
 
         <div id="run-result" hidden>
+          <p data-stat="summary" style="overflow-wrap:anywhere;font-weight:650"></p>
+          <p class="muted small">Toplam süre aktarım ve kayıpsızlık kontrolünü içerir. Aşağıdaki süreler sunucuda ölçülür.</p>
           <dl class="stat-grid">
             <div class="stat"><dt>Özgün boyut</dt><dd data-stat="original"></dd></div>
             <div class="stat"><dt>Arşiv boyutu</dt><dd data-stat="archive"></dd></div>
@@ -123,13 +125,12 @@
         </div>
         <p id="run-empty" class="muted">Bir dosya sıkıştırdığınızda sonuçlar burada görünecek.</p>
 
-        <div class="comparison">
+        <div class="comparison" hidden>
           <div class="comparison-head">
             <div>
               <h3 class="subsection-title">Altı düzey karşılaştırması</h3>
               <p class="muted small" id="chart-subtitle"></p>
             </div>
-            <div id="chart-datasets" class="segmented" role="group" aria-label="Örnek veri kümesi"></div>
           </div>
 
           <div id="level-chart" class="bar-chart" role="list" aria-label="Düzeylere göre arşiv boyutu"></div>
@@ -212,6 +213,7 @@
         <div id="decompress-result" hidden>
           <dl class="stat-grid">
             <div class="stat"><dt>Arşiv boyutu</dt><dd data-stat="archive"></dd></div>
+            <div class="stat"><dt>Toplam süre</dt><dd data-stat="total"></dd></div>
             <div class="stat"><dt>Geri açılan boyut</dt><dd data-stat="restored"></dd></div>
             <div class="stat"><dt>Geri açma süresi</dt><dd data-stat="decode"></dd></div>
             <div class="stat"><dt>Arşiv yöntemi</dt><dd data-stat="method"></dd></div>

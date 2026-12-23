@@ -8,11 +8,12 @@ from algorithms.izkod.adaptive_blocks import csv_record_ends as csv_record_ends
 def encode_candidate(data: bytes, layers: list[list[int]]) -> bytes:
     """Her adımda girdi baytı başına en düşük maliyetli bloğu seçer."""
     boundaries = [0]
+    block_cost = adaptive_blocks.prepare_cost(data, layers)
     for layer in layers[1:]:
         start = boundaries[-1]
 
         def score(end: int) -> tuple[float, int]:
-            cost = adaptive_blocks.block_cost(data, start, end)
+            cost = block_cost(start, end)
             return cost / (end - start), -end
 
         boundaries.append(min(layer, key=score))

@@ -7,11 +7,12 @@ from algorithms.izkod import adaptive_blocks
 def _best_boundaries(data: bytes, layers: list[list[int]]) -> list[int]:
     costs = {0: 0}
     predecessors = {}
+    block_cost = adaptive_blocks.prepare_cost(data, layers)
     for layer in layers[1:]:
         next_costs = {}
         for end in layer:
             options = (
-                (cost + adaptive_blocks.block_cost(data, start, end), start)
+                (cost + block_cost(start, end), start)
                 for start, cost in costs.items()
             )
             next_costs[end], predecessors[end] = min(options)

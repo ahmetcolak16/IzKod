@@ -121,3 +121,17 @@ if __name__ == "__main__":
         assert decode(encode(original)) == original
 
     print("Huffman kontrolleri geçti.")
+
+def encoded_size(frequencies) -> int:
+    """Her birleşme, iki alt ağacın tüm sembollerine bir bit ekler."""
+    counts = list(frequencies.values())
+    if not counts:
+        return 0
+    header = HEADER.size + len(counts) * ENTRY.size
+    heapify(counts)
+    bits = 0
+    while len(counts) > 1:
+        merged = heappop(counts) + heappop(counts)
+        bits += merged
+        heappush(counts, merged)
+    return header + (bits + 7) // 8

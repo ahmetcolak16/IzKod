@@ -14,9 +14,6 @@ const MAX_COMPARE_BYTES = 2 * 1024 * 1024;
 // Bu boyutun üstünde düzey 5 ve 6 için uyarı gösterilir.
 const SLOW_WARNING_BYTES = 1024 * 1024;
 
-// Grafikte yüklenen dosyanın karşılaştırma sonucunu temsil eden anahtar.
-const USER_RESULT = "__yuklenen__";
-
 /* ═══════════════════════════════════════════════════════════════
    2. SABİT VERİLER
    ═══════════════════════════════════════════════════════════════ */
@@ -46,64 +43,12 @@ const METHODS = {
   4: "Sözlük",
 };
 
-// Megabayt başına kabaca sıkıştırma süresi (saniye), yerel ölçümlerden.
-const SECONDS_PER_MB = { 1: 0.1, 2: 0.2, 3: 0.45, 4: 2.5, 5: 14, 6: 15 };
-
-// Örnek CSV'lerin gerçek ölçümleri (bayt, ms), /compare ile alındı. Boyutlar
-// IZK2 arşivleri içindir; tüm düzeylerde kayıpsız geri açma doğrulandı.
+// Örnekler sadece dosya seçer. Tüm ölçümler sunucudan gelir.
 const SAMPLES = [
-  {
-    file: "test_verisi.csv",
-    label: "Sipariş verisi",
-    original: 81948,
-    levels: [
-      { size: 81973, method: 0, encodeMs: 8.6, decodeMs: 0.01, lossless: true },
-      { size: 43423, method: 2, encodeMs: 19.8, decodeMs: 27.86, lossless: true },
-      { size: 43423, method: 2, encodeMs: 39.73, decodeMs: 27.73, lossless: true },
-      { size: 43423, method: 2, encodeMs: 224.85, decodeMs: 28.56, lossless: true },
-      { size: 43293, method: 3, encodeMs: 1262.37, decodeMs: 27.15, lossless: true },
-      { size: 19958, method: 4, encodeMs: 1329.06, decodeMs: 13.68, lossless: true },
-    ],
-  },
-  {
-    file: "test_az_tekrar.csv",
-    label: "Az tekrar",
-    original: 82833,
-    levels: [
-      { size: 82858, method: 0, encodeMs: 6.23, decodeMs: 0.0, lossless: true },
-      { size: 61860, method: 2, encodeMs: 13.03, decodeMs: 22.8, lossless: true },
-      { size: 61860, method: 2, encodeMs: 26.8, decodeMs: 22.97, lossless: true },
-      { size: 61860, method: 2, encodeMs: 133.45, decodeMs: 23.57, lossless: true },
-      { size: 61860, method: 2, encodeMs: 898.88, decodeMs: 22.68, lossless: true },
-      { size: 61860, method: 2, encodeMs: 904.98, decodeMs: 25.97, lossless: true },
-    ],
-  },
-  {
-    file: "test_dengeli_tekrar.csv",
-    label: "Dengeli tekrar",
-    original: 82833,
-    levels: [
-      { size: 82858, method: 0, encodeMs: 4.93, decodeMs: 0.0, lossless: true },
-      { size: 56224, method: 2, encodeMs: 11.68, decodeMs: 20.3, lossless: true },
-      { size: 56224, method: 2, encodeMs: 24.61, decodeMs: 20.68, lossless: true },
-      { size: 56224, method: 2, encodeMs: 132.94, decodeMs: 20.3, lossless: true },
-      { size: 56224, method: 2, encodeMs: 807.84, decodeMs: 21.05, lossless: true },
-      { size: 36679, method: 4, encodeMs: 816.58, decodeMs: 14.17, lossless: true },
-    ],
-  },
-  {
-    file: "test_yogun_tekrar.csv",
-    label: "Yoğun tekrar",
-    original: 82833,
-    levels: [
-      { size: 68835, method: 1, encodeMs: 6.52, decodeMs: 5.48, lossless: true },
-      { size: 41530, method: 2, encodeMs: 17.28, decodeMs: 26.51, lossless: true },
-      { size: 41530, method: 2, encodeMs: 34.77, decodeMs: 26.26, lossless: true },
-      { size: 41530, method: 2, encodeMs: 165.9, decodeMs: 25.64, lossless: true },
-      { size: 41530, method: 2, encodeMs: 1108.18, decodeMs: 27.28, lossless: true },
-      { size: 7061, method: 4, encodeMs: 1156.42, decodeMs: 5.11, lossless: true },
-    ],
-  },
+  { file: "test_verisi.csv", label: "Sipariş verisi" },
+  { file: "test_az_tekrar.csv", label: "Az tekrar" },
+  { file: "test_dengeli_tekrar.csv", label: "Dengeli tekrar" },
+  { file: "test_yogun_tekrar.csv", label: "Yoğun tekrar" },
 ];
 
 /* ═══════════════════════════════════════════════════════════════
@@ -200,8 +145,8 @@ function formatBytes(bytes) {
 
 function formatSize(bytes) {
   if (bytes < 1024) return formatBytes(bytes);
-  if (bytes < 1024 * 1024) return `${shortFormat.format(bytes / 1024)} KB`;
-  return `${shortFormat.format(bytes / (1024 * 1024))} MB`;
+  if (bytes < 1024 * 1024) return `${shortFormat.format(bytes / 1024)} KiB`;
+  return `${shortFormat.format(bytes / (1024 * 1024))} MiB`;
 }
 
 function formatChange(size, original) {
@@ -212,12 +157,9 @@ function formatChange(size, original) {
 }
 
 function formatDuration(ms) {
+  if (!Number.isFinite(ms)) return "Ölçülemedi";
   if (ms < 1000) return `${decimalFormat.format(ms)} ms`;
-  return `${shortFormat.format(ms / 1000)} sn`;
-}
-
-function estimateSeconds(level, bytes) {
-  return SECONDS_PER_MB[level] * (bytes / (1024 * 1024));
+  return `${decimalFormat.format(ms / 1000)} sn`;
 }
 
 function startsWith(bytes, magic) {
@@ -305,12 +247,12 @@ const $ = (selector, root = document) => root.querySelector(selector);
 
 const state = {
   csvFile: null,
-  sampleFile: null, // yüklü dosya bir örnekse adı
+
   level: 6,
   archive: null, // { blob, name, source } — yalnızca kayıpsızlığı doğrulanmış arşiv
   archiveFile: null, // { blob, name, header }
   originalFile: null,
-  chartSample: SAMPLES[0].file,
+
   userResult: null, // /compare yanıtı (yüklenen dosya için)
   busy: false,
   compressJob: null, // çalışan sıkıştırma ya da karşılaştırma
@@ -433,7 +375,7 @@ function validateCsv(file, count = 1) {
   return "";
 }
 
-function setCsvFile(file, { count = 1, sample = null } = {}) {
+function setCsvFile(file, { count = 1 } = {}) {
   state.csvRequest = null; // son seçim geçerlidir; yüklenmekte olan örnek veri atılır
   const error = file ? validateCsv(file, count) : "";
   showMessage($("#csv-error"), error);
@@ -442,7 +384,7 @@ function setCsvFile(file, { count = 1, sample = null } = {}) {
   supersede(state.compressJob);
   resetCompressResults();
   state.csvFile = file;
-  state.sampleFile = sample;
+
   const chip = $("#csv-file");
   chip.hidden = !file;
   $("#csv-drop").hidden = Boolean(file);
@@ -450,7 +392,7 @@ function setCsvFile(file, { count = 1, sample = null } = {}) {
     $("[data-name]", chip).textContent = file.name;
     $("[data-meta]", chip).textContent = `${formatSize(file.size)} · ${formatBytes(file.size)}`;
   }
-  if (sample) setChartSample(sample);
+
   updateCompressControls();
 }
 
@@ -464,12 +406,9 @@ function resetCompressResults() {
   $("#run-empty").hidden = false;
   showMessage($("#compress-error"), "");
 
-  if (state.userResult) {
-    state.userResult = null;
-    $("#user-dataset").hidden = true;
-    if (state.chartSample === USER_RESULT) state.chartSample = SAMPLES[0].file;
-    renderChart();
-  }
+  state.userResult = null;
+  renderChart();
+
 }
 
 async function loadSample(sample, button) {
@@ -483,7 +422,7 @@ async function loadSample(sample, button) {
     const blob = await response.blob();
     // Bu arada başka bir dosya ya da örnek seçildiyse o geçerlidir.
     if (state.csvRequest !== request) return;
-    setCsvFile(new File([blob], sample.file, { type: "text/csv" }), { sample: sample.file });
+    setCsvFile(new File([blob], sample.file, { type: "text/csv" }));
   } catch {
     if (state.csvRequest !== request) return;
     showMessage(
@@ -506,11 +445,10 @@ function initLevels() {
       <input type="radio" name="level" value="${level}">
       <span class="level-number">${level}</span>
       <span class="level-name"></span>
-      <span class="level-desc"></span>
-      <span class="level-speed"></span>`;
+      <span class="level-desc"></span>`;
     $(".level-name", option).textContent = name;
     $(".level-desc", option).textContent = desc;
-    $(".level-speed", option).textContent = `≈ ${shortFormat.format(SECONDS_PER_MB[level])} sn/MB`;
+
     const input = $("input", option);
     input.checked = level === state.level;
     input.addEventListener("change", () => {
@@ -535,20 +473,20 @@ function updateCompressControls() {
   // Karşılaştırma düğmesinin neden kapalı olduğunu açıkla.
   let compareHint = "";
   if (tooBigToCompare) {
-    const minutes = Math.ceil(LEVELS.reduce((sum, { level }) => sum + estimateSeconds(level, file.size), 0) / 60);
+
     compareHint =
       `6 düzey karşılaştırması en fazla ${formatSize(MAX_COMPARE_BYTES)} dosyalarda yapılabilir. ` +
-      `Altı düzey sırayla çalıştığı için bu dosyada yaklaşık ${minutes} dakika sürerdi. ` +
+
       "Tek bir düzeyle sıkıştırmayı kullanabilirsiniz.";
   }
   showMessage($("#compare-hint"), compareHint);
 
   const slow = file && state.level >= 5 && file.size > SLOW_WARNING_BYTES;
-  const seconds = file ? estimateSeconds(state.level, file.size) : 0;
+
   showMessage(
     $("#level-warning"),
     slow
-      ? `Düzey ${state.level} bu dosyada yaklaşık ${Math.ceil(seconds)} saniye sürebilir. ` +
+      ? "Büyük dosyalarda blok seçimi zaman alabilir. " +
           "Daha hızlı sonuç için Düzey 2 veya 3'ü deneyin."
       : "",
   );
@@ -556,8 +494,8 @@ function updateCompressControls() {
 
 /* ─── İlerleme göstergesi ──────────────────────────────────── */
 
-function startProgress(container, label, estimate, onCancel) {
-  const bar = $("[data-bar]", container);
+function startProgress(container, label, onCancel) {
+
   const text = $("[data-text]", container);
   const cancel = $("[data-cancel]", container);
   const started = performance.now();
@@ -566,18 +504,15 @@ function startProgress(container, label, estimate, onCancel) {
 
   const tick = () => {
     const elapsed = (performance.now() - started) / 1000;
-    // Süre bilinmediğinden çubuk tahmine yaklaşır ama %95'i geçmez.
-    const fraction = 1 - Math.exp(-elapsed / Math.max(estimate, 0.5));
-    bar.style.width = `${Math.min(fraction, 0.95) * 100}%`;
-    const hint = estimate > 3 ? ` · tahmini ~${Math.ceil(estimate)} sn` : "";
-    text.textContent = `${label} ${shortFormat.format(elapsed)} sn${hint}`;
+    text.textContent = `${label} · Geçen süre ${shortFormat.format(elapsed)} sn`;
+
   };
   tick();
   const timer = setInterval(tick, 100);
 
   return () => {
     clearInterval(timer);
-    bar.style.width = "0";
+
     container.hidden = true;
     cancel.onclick = null;
   };
@@ -608,23 +543,23 @@ async function runCompress() {
   state.busy = true;
   updateCompressControls();
   showMessage($("#compress-error"), "");
+  $("#run-result").hidden = true;
   const stop = startProgress(
     $("#compress-progress"),
     "Sıkıştırılıyor…",
-    estimateSeconds(level, file.size),
+
     () => job.controller.abort(),
   );
 
   try {
-    let started = performance.now();
+    const started = performance.now();
     const archive = await api.compress(file, level, signal);
-    // Sunucunun ölçtüğü algoritma süresi; başlık yoksa tarayıcıdaki toplam süre.
-    const encodeMs = archive.serverMs ?? performance.now() - started;
+    const encodeMs = archive.serverMs;
 
     // Kayıpsızlık denetimi: arşivi hemen geri açıp özgün dosyayla karşılaştır.
-    started = performance.now();
     const restored = await api.decompress(archive, signal);
-    const decodeMs = restored.serverMs ?? performance.now() - started;
+
+    const decodeMs = restored.serverMs;
     const lossless = await sameBytes(file, restored);
     const header = await readArchiveHeader(archive);
     signal.throwIfAborted();
@@ -632,7 +567,8 @@ async function runCompress() {
     // Doğrulanamayan arşiv indirilemez ve geri açma sekmesine aktarılamaz.
     const name = `${baseName(file.name, ".csv")}.izkod`;
     state.archive = lossless ? { blob: archive, name, source: file } : null;
-    renderRunResult({ file, archive, level, encodeMs, decodeMs, lossless, header });
+    const totalMs = performance.now() - started;
+    renderRunResult({ file, archive, level, encodeMs, decodeMs, totalMs, lossless, header });
   } catch (error) {
     if (job.superseded) return;
     const message =
@@ -657,20 +593,21 @@ async function runCompare() {
   state.busy = true;
   updateCompressControls();
   showMessage($("#compress-error"), "");
-  const estimate = LEVELS.reduce((sum, { level }) => sum + estimateSeconds(level, file.size), 0);
+
   const stop = startProgress(
     $("#compress-progress"),
     "Altı düzey ölçülüyor…",
-    estimate,
+
     () => job.controller.abort(),
   );
 
   try {
+    const started = performance.now();
     const result = await api.compare(file, signal);
     signal.throwIfAborted();
-    state.userResult = result;
-    $("#user-dataset").hidden = false;
-    setChartSample(USER_RESULT);
+    state.userResult = { ...result, totalMs: performance.now() - started };
+    renderChart();
+
     $(".comparison").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
     if (job.superseded) return;
@@ -686,10 +623,10 @@ async function runCompare() {
   }
 }
 
-function renderRunResult({ file, archive, level, encodeMs, decodeMs, lossless, header }) {
+function renderRunResult({ file, archive, level, encodeMs, decodeMs, totalMs, lossless, header }) {
   const root = $("#run-result");
   const stat = (key) => $(`[data-stat="${key}"]`, root);
-
+  stat("summary").textContent = `${file.name} · Toplam süre ${formatDuration(totalMs)}`;
   showSize(stat("original"), file.size);
   showSize(stat("archive"), archive.size);
   stat("change").textContent = formatChange(archive.size, file.size);
@@ -806,12 +743,12 @@ async function runDecompress() {
   updateDecompressControls();
   showMessage($("#decompress-error"), "");
   $("#decompress-result").hidden = true;
-  const stop = startProgress($("#decompress-progress"), "Geri açılıyor…", 0.5, () => job.controller.abort());
+  const stop = startProgress($("#decompress-progress"), "Geri açılıyor…", () => job.controller.abort());
 
   try {
     const started = performance.now();
     const restored = await api.decompress(archive.blob, signal);
-    const decodeMs = restored.serverMs ?? performance.now() - started;
+    const decodeMs = restored.serverMs;
     const lossless = original ? await sameBytes(original, restored) : null;
     signal.throwIfAborted();
 
@@ -820,6 +757,7 @@ async function runDecompress() {
     showSize(stat("archive"), archive.blob.size);
     showSize(stat("restored"), restored.size);
     stat("decode").textContent = formatDuration(decodeMs);
+    stat("total").textContent = formatDuration(performance.now() - started);
     stat("method").textContent = `${METHODS[archive.header.method]} · IZK${archive.header.version}`;
 
     const verify = $("[data-verify]", root);
@@ -851,43 +789,12 @@ async function runDecompress() {
 
 /* ─── 5. Karşılaştırma grafiği ─────────────────────────────── */
 
-function initChart() {
-  const group = $("#chart-datasets");
-  for (const sample of SAMPLES) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.dataset.file = sample.file;
-    button.textContent = sample.label;
-    button.addEventListener("click", () => setChartSample(sample.file));
-    group.append(button);
-  }
-
-  // Yüklenen dosyanın sekmesi: ilk karşılaştırmadan sonra görünür.
-  const userButton = document.createElement("button");
-  userButton.type = "button";
-  userButton.id = "user-dataset";
-  userButton.dataset.file = USER_RESULT;
-  userButton.textContent = "Yüklenen dosya";
-  userButton.hidden = true;
-  userButton.addEventListener("click", () => setChartSample(USER_RESULT));
-  group.append(userButton);
-
-  renderChart();
-}
-
-function setChartSample(file) {
-  state.chartSample = file;
-  renderChart();
-}
-
 function renderChart() {
-  const isUser = state.chartSample === USER_RESULT;
-  const sample = isUser ? state.userResult : SAMPLES.find((item) => item.file === state.chartSample);
-  document.querySelectorAll("#chart-datasets button").forEach((button) => {
-    button.setAttribute("aria-pressed", String(button.dataset.file === state.chartSample));
-  });
-  const source = isUser ? "Yüklediğiniz dosyanın ölçümü" : "Örnek sonuçlar";
-  $("#chart-subtitle").textContent = `${source} · ${sample.file} · özgün ${formatBytes(sample.original)}`;
+  const sample = state.userResult;
+  $(".comparison").hidden = !sample;
+  if (!sample) return;
+  $("#chart-subtitle").textContent =
+    `${sample.file} · Özgün ${formatBytes(sample.original)} · Toplam süre ${formatDuration(sample.totalMs)}`;
 
   const chart = $("#level-chart");
   const table = $("#chart-table");
@@ -1000,5 +907,5 @@ initCsvPicker();
 initLevels();
 initCompress();
 initDecompress();
-initChart();
+
 updateCompressControls();

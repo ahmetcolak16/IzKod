@@ -20,7 +20,17 @@ Proje iki parçadan oluşur:
 
 Örnek sonuç (`test_verisi.csv`, 81.948 bayt): düzey 2 ile 43.423 bayt (−47%), düzey 6 ile 19.958 bayt (−75,65%).
 
-Düzey 5 ve 6 büyük dosyalarda yavaştır (yaklaşık 15 sn/MB). Hızlı sonuç için düzey 2 veya 3 yeterlidir.
+### Blok seçimi nasıl hızlandı?
+
+Greedy ve DP aynı kesim noktalarını değerlendirir. Eskiden her aday blok için hem RLE hem Huffman çıktısı üretiliyordu. Artık her kesim noktasına kadar baytların kaç kez görüldüğü saklanıyor. İki sayımın farkı aradaki bloğu verir.
+
+- Huffman ağacında birleştirilen iki grubun toplamı kadar bit eklenir. Bu toplamı bayta yuvarlayıp frekans tablosunu ekleyince gerçek boyut bulunur.
+- RLE her tekrar grubu için iki bayt kullanır. Bayt değişimlerinden bulunan alt sınır bile mevcut en iyi boyuta ulaşıyorsa RLE denenmez. Aksi halde gerçek RLE boyutu hesaplanır.
+- Seçilen bloklar eski biçimde yazılır. Ara sayımlar işlem boyunca ek bellek kullanır.
+
+### Süreleri okuma
+
+Sıkıştırma süresi seçilen düzeyin tüm aday denemelerini kapsar. Geri açma süresi arşivi sunucuda çözme süresidir. Tarayıcının ölçtüğü toplam süre bu ikisini, veri aktarımını ve özgün CSV ile karşılaştırmayı içerir. Bu üç değeri birbirine eklemeyin. Karşılaştırma grafiği yalnızca seçili dosya için altı düzey ölçüldüğünde görünür.
 
 ## Arşiv biçimi
 
@@ -30,6 +40,10 @@ Sıkıştırılan dosyalar `.izkod` uzantılıdır ve **IZK2** biçimindedir: 25
 
 - Python 3.10 veya üstü
 - `pip`
+
+## Windows’ta ZIP ile başlatma
+
+ZIP dosyasını ayrı bir klasöre çıkarın. Önceki sunucuyu Ctrl+C ile kapatın. Python 3.10 veya üstü kuruluysa `Baslat.cmd` dosyasına çift tıklayın. İlk çalıştırmada paketler için internet gerekir. Tarayıcıda http://127.0.0.1:5000 adresini açın. Eski sayfa açıksa Ctrl+F5 ile yenileyin.
 
 ## Kurulum
 
@@ -68,10 +82,10 @@ $env:FLASK_DEBUG = "1"; python app.py     # PowerShell
 
 Arayüzde şunları yapabilirsiniz:
 
-- CSV dosyasını sürükleyip bırakmak ya da seçmek (en fazla 25 MB) veya hazır örnek verilerden birini yüklemek
+- CSV dosyasını sürükleyip bırakmak ya da seçmek (en fazla 25 MiB) veya hazır örnek verilerden birini yüklemek
 - Altı düzeyden birini seçip sıkıştırmak ve `.izkod` arşivini indirmek. Arşiv, indirilmeden önce geri açılıp özgün dosyayla karşılaştırılır; eşleşmezse indirme engellenir.
 - Bir arşivi geri açıp CSV'yi indirmek, isteğe bağlı olarak özgün dosyayla karşılaştırmak
-- Yüklenen dosyayı altı düzeyin hepsinde ölçmek (en fazla 2 MB) ve sonuçları grafik ile tabloda görmek; karşılaştırma iptal edilirse sunucu kalan düzeyleri hesaplamaz
+- Yüklenen dosyayı altı düzeyin hepsinde ölçmek (en fazla 2 MiB) ve sonuçları grafik ile tabloda görmek; karşılaştırma iptal edilirse sunucu kalan düzeyleri hesaplamaz
 - İşlem sürerken dosya değiştirilirse işlem durdurulur; eski dosyanın sonucu yeni dosyanınmış gibi ekrana gelmez
 
 ### Komut satırından karşılaştırma
@@ -103,7 +117,7 @@ pytest
 
 - `tests/test_roundtrip.py`: her test CSV'si her düzeyde bayt bayt aynı geri açılıyor mu
 - `tests/test_bozulma.py`: bozuk arşivler (CRC32, boyut sınırları) yakalanıyor mu
-- `tests/test_flask.py`, `tests/test_sunucu.py`: hatalı istekler, 25 MB sınırı, süre başlıkları, debug modu
+- `tests/test_flask.py`, `tests/test_sunucu.py`: hatalı istekler, 25 MiB sınırı, süre başlıkları, debug modu
 - `tests/test_compare.py`: karşılaştırma sonuçları, hata yönetimi ve iptal
 - `tests/test_greedy_dp.py`: örnek dosyada DP'nin Greedy'den daha küçük arşiv ürettiği
 
@@ -113,9 +127,9 @@ Uç durum CSV'leri `tests/data/` klasöründedir ve `tests/make_test_data.py` il
 
 | Yöntem | Yol | İstek | Yanıt |
 |---|---|---|---|
-| `POST` | `/compress` | `file` (CSV, en fazla 25 MB), `level` (1–6) | `.izkod` arşivi; süre `X-Sikistirma-Ms` başlığında |
+| `POST` | `/compress` | `file` (CSV, en fazla 25 MiB), `level` (1–6) | `.izkod` arşivi; süre `X-Sikistirma-Ms` başlığında |
 | `POST` | `/decompress` | `file` (IZK1 veya IZK2 arşivi) | Özgün CSV; süre `X-Acma-Ms` başlığında |
-| `POST` | `/compare` | `file` (CSV, en fazla 2 MB), isteğe bağlı `job` | Altı düzeyin boyut ve süreleri (JSON) |
+| `POST` | `/compare` | `file` (CSV, en fazla 2 MiB), isteğe bağlı `job` | Altı düzeyin boyut ve süreleri (JSON) |
 | `POST` | `/compare/<job>/iptal` | — | Çalışan karşılaştırmayı durdurur; kalan düzeyler hesaplanmaz |
 | `GET` | `/ornek-veri/<ad>` | — | `kontrol_test_verileri` içindeki örnek CSV |
 

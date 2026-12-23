@@ -1,6 +1,10 @@
 """Greedy ve DP için ortak CSV sınırları ve blok maliyeti."""
 
 import csv
+from collections import Counter
+from algorithms.codecs.huffman import huffman
+from algorithms.codecs.rle import rle
+from algorithms.izkod.fixed_blocks import BLOCK_HEADER
 from bisect import bisect_left, bisect_right
 from io import BytesIO, TextIOWrapper
 from itertools import pairwise
@@ -61,9 +65,34 @@ def candidate_layers(data: bytes) -> list[list[int]] | None:
     return layers
 
 
-def block_cost(data: bytes, start: int, end: int) -> int:
-    """En küçük blok gösteriminin başlık dahil gerçek bayt sayısını döndürür."""
-    return len(encode_block(data[start:end], allow_raw=True))
+def prepare_cost(data: bytes, layers: list[list[int]]):
+    """Aday sınırlara kadar bayt sayılarını ve değer değişimlerini bir kez say."""
+    frequencies = Counter()
+    changes = 0
+    totals = {}
+    previous = 0
+    for layer in layers:
+        for end in layer:
+            part = data[previous:end]
+            frequencies.update(part)
+            # Kesim noktasının iki yanındaki baytları da karşılaştır.
+            segment = data[max(0, previous - 1):end]
+            changes += sum(a != b for a, b in pairwise(segment))
+            totals[end] = frequencies.copy(), changes
+            previous = end
+
+    def cost(start: int, end: int) -> int:
+        before, left = totals[start]
+        after, right = totals[end]
+        # İki sınırın farkı yalnızca bu bloğun frekanslarını verir.
+        size = min(end - start, huffman.encoded_size(after - before))
+        # Her değişim en az bir RLE çifti gerektirir. 255 sınırı
+        # ek çiftler gerektirebilir, bu yüzden yalnızca yarışıyorsa kodla.
+        if 2 * (right - left) < size:
+            size = min(size, len(rle.encode(data[start:end])))
+        return BLOCK_HEADER.size + size
+
+    return cost
 
 
 def encode_archive(data: bytes, boundaries: list[int]) -> bytes:

@@ -36,7 +36,7 @@ MAX_ARCHIVE_BYTES = MAX_UPLOAD_BYTES + api.HEADER.size
 FORM_OVERHEAD_BYTES = 1024 * 1024
 
 # web/app.js içindeki MAX_COMPARE_BYTES ile aynı tutulmalıdır.
-# Karşılaştırma tüm düzeyleri sırayla çalıştırdığı için yavaştır (~45 sn/MB).
+# Altı düzey bağımsız ölçüldüğü için karşılaştırma boyutu sınırlıdır.
 MAX_COMPARE_BYTES = 2 * 1024 * 1024
 
 app = Flask(__name__, static_folder=str(ROOT / "web"), static_url_path="")
@@ -217,7 +217,7 @@ def compare():
 
     İstek:  multipart/form-data, alanlar `file` (CSV, en fazla MAX_COMPARE_BYTES)
             ve isteğe bağlı `job` (iptal için iş kimliği).
-    Yanıt:  200, JSON; web/app.js'teki SAMPLES öğeleriyle aynı biçimde:
+    Yanıt:  200, JSON:
             {"file", "original", "levels": [{"size", "method", "encodeMs", "decodeMs", "lossless"}, ...]}
     Hata:   400, 409 (iptal edildi), 413 veya 500, JSON {"hata": "<mesaj>"}.
 
